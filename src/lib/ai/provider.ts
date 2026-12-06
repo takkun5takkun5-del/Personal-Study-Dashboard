@@ -294,6 +294,25 @@ export function resolveProvider(preferred?: string | null): AiProvider | null {
   return PROVIDERS[fallback].isConfigured() ? PROVIDERS[fallback] : null;
 }
 
+/**
+ * 機能ごとのプロバイダー選択。
+ * プランナーとスケジュール調整は長いJSONを生成するため、無料枠のTPMが
+ * 大きくJSON生成が安定しているGeminiを優先する（キーが設定済みの場合）。
+ * チャットとレポートは設定で選んだプロバイダーを使う。
+ */
+export function resolveProviderForFeature(
+  feature: "planner" | "schedule" | "other",
+  preferred?: string | null,
+): AiProvider | null {
+  if (
+    (feature === "planner" || feature === "schedule") &&
+    PROVIDERS.gemini.isConfigured()
+  ) {
+    return PROVIDERS.gemini;
+  }
+  return resolveProvider(preferred);
+}
+
 export function providerLabel(id: string): string {
   const normalized = normalizeProviderId(id);
   return normalized ? AI_PROVIDERS[normalized].label : id;
