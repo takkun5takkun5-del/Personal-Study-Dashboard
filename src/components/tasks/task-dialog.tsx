@@ -1,0 +1,637 @@
+"use client";
+
+import { useMemo, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import {
+  BookOpen,
+  CalendarClock,
+  Check,
+  Flag,
+  Repeat2,
+  Target,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import {
+  FieldError,
+  FieldHint,
+  Input,
+  Label,
+  Textarea,
+} from "@/components/ui/form";
+import { StudyTimer } from "@/components/tasks/study-timer";
+import { DurationPrediction } from "@/components/tasks/duration-prediction";
+import {
+  CompletionBadge,
+  PriorityBadge,
+  SubjectBadge,
+  TaskTypeBadge,
+} from "@/components/tasks/task-badges";
+import { createTask, deleteTask, updateTask } from "@/lib/actions/tasks";
+import { PRIORITY_META, SUBJECT_META, TASK_TYPE_META } from "@/lib/constants";
+import {
+  formatDateWithYearJa,
+  isValidDateString,
+  jstDateOf,
+  jstTimeOf,
+  minutesToTimeString,
+  timeStringToMinutes,
+  todayJst,
+} from "@/lib/date";
+import {
+  PRIORITIES,
+  SUBJECTS,
+  TASK_TYPES,
+  type Priority,
+  type StudyTask,
+  type Subject,
+  type TaskType,
+} from "@/lib/types";
+import { cn, formatDiff, formatMinutes, safeParseInt } from "@/lib/utils";
+import { taskInputSchema } from "@/lib/validation";
+
+type FormState = {
+  title: string;
+  subject: Subject;
+  date: string;
+  startTime: string;
+  endTime: string;
+  priority: Priority;
+  taskType: TaskType;
+  targetPages: string;
+  targetQuestions: string;
+  memo: string;
+  actualMinutes: string;
+  isCompleted: boolean;
+};
+
+const TYPE_ICONS = {
+  book: BookOpen,
+  flag: Flag,
+  clock: CalendarClock,
+} as const;
+
+function buildInitialForm(
+  task: StudyTask | null | undefined,
+  initialDate?: string,
+  initialStartTime?: string,
+): FormState {
+  if (task) {
+    return {
+      title: task.title,
+      subject: task.subject,
+      date: jstDateOf(task.start_at),
+      startTime: jstTimeOf(task.start_at),
+      endTime: jstTimeOf(task.end_at),
+      priority: task.priority,
+      taskType: task.task_type,
+      targetPages: task.target_pages == null ? "" : String(task.target_pages),
+      targetQuestions:
+        task.target_questions == null ? "" : String(task.target_questions),
+      memo: task.memo ?? "",
+      actualMinutes: String(task.actual_minutes),
+      isCompleted: task.is_completed,
+    };
+  }
+
+  const start = initialStartTime ?? "18:00";
+  const end = minutesToTimeString(
+    Math.min(23 * 60 + 59, timeStringToMinutes(start) + 60),
+  );
+
+  return {
+    title: "",
+    subject: "数学",
+    date: initialDate ?? todayJst(),
+    startTime: start,
+    endTime: end,
+    priority: "中",
+    taskType: "通常課題",
+    targetPages: "",
+    targetQuestions: "",
+    memo: "",
+    actualMinutes: "0",
+    isCompleted: false,
+  };
+}
+
+type TaskDialogProps = {
+  open: boolean;
+  onClose: () => void;
+  task?: StudyTask | null;
+  initialDate?: string;
+  initialStartTime?: string;
+};
+
+export function TaskDialog(props: TaskDialogProps) {
+  if (!props.open) return null;
+
+  const key = `${props.task?.id ?? "new"}:${props.initialDate ?? ""}:${props.initialStartTime ?? ""}`;
+  return <TaskDialogContent key={key} {...props} />;
+}
+
+function TaskDialogContent({
+  open,
+  onClose,
+  task = null,
+  initialDate,
+  initialStartTime,
+}: TaskDialogProps) {
+  const router = useRouter();
+  const [form, setForm] = useState<FormState>(() =>
+    buildInitialForm(task, initialDate, initialStartTime),
+  );
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const plannedMinutes = useMemo(() => {
+    if (form.endTime <= form.startTime) return 0;
+    return timeStringToMinutes(form.endTime) - timeStringToMinutes(form.startTime);
+  }, [form.startTime, form.endTime]);
+
+  const actualMinutes = safeParseInt(form.actualMinutes) ?? 0;
+  const diffMinutes = actualMinutes - plannedMinutes;
+  const isEdit = Boolean(task);
+
+  function update<K extends keyof FormState>(key: K, value: FormState[K]) {
+    setForm((previous) => ({ ...previous, [key]: value }));
+    setErrors((previous) => {
+      if (!previous[key]) return previous;
+      const next = { ...previous };
+      delete next[key as string];
+      return next;
+    });
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrors({});
+
+    const targetPages =
+      form.targetPages.trim() === "" ? null : safeParseInt(form.targetPages);
+    const targetQuestions =
+      form.targetQuestions.trim() === ""
+        ? null
+        : safeParseInt(form.targetQuestions);
+
+    if (form.targetPages.trim() !== "" && targetPages === null) {
+      setErrors({ targetPages: "ページ数は整数で入力してください" });
+      return;
+    }
+    if (form.targetQuestions.trim() !== "" && targetQuestions === null) {
+      setErrors({ targetQuestions: "問題数は整数で入力してください" });
+      return;
+    }
+
+    const input = {
+      title: form.title,
+      subject: form.subject,
+      date: form.date,
+      startTime: form.startTime,
+      endTime: form.endTime,
+      priority: form.priority,
+      taskType: form.taskType,
+      targetPages,
+      targetQuestions,
+      memo: form.memo,
+    };
+
+    const parsed = taskInputSchema.safeParse(input);
+    if (!parsed.success) {
+      const nextErrors: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] ?? "form");
+        if (!nextErrors[key]) nextErrors[key] = issue.message;
+      }
+      setErrors(nextErrors);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const result = task
+        ? await updateTask({
+            ...parsed.data,
+            id: task.id,
+            isCompleted: form.isCompleted,
+            actualMinutes: Math.max(0, actualMinutes),
+          })
+        : await createTask(parsed.data);
+
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+
+      toast.success(result.message ?? "保存しました");
+      onClose();
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!task) return;
+    if (
+      !window.confirm(
+        `「${task.title}」を削除しますか？この操作は取り消せません。`,
+      )
+    ) {
+      return;
+    }
+
+    setDeleting(true);
+    try {
+      const result = await deleteTask(task.id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(result.message ?? "削除しました");
+      onClose();
+      router.refresh();
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={isEdit ? "予定の詳細・編集" : "学習予定を作成"}
+      description={
+        isEdit
+          ? "内容を編集し、実績時間や完了状態を記録できます。"
+          : "学習する内容と時間を入力してください。"
+      }
+      size="lg"
+      footer={
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+          {task ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={handleDelete}
+              loading={deleting}
+              className="justify-start text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-400/10"
+            >
+              <Trash2 className="size-4" />
+              この予定を削除
+            </Button>
+          ) : (
+            <span className="hidden sm:block" />
+          )}
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={onClose}>
+              キャンセル
+            </Button>
+            <Button
+              type="submit"
+              form="task-form"
+              loading={saving}
+              disabled={deleting}
+            >
+              {isEdit ? "変更を保存" : "予定を作成"}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      {task ? (
+        <div className="mb-5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-900/50">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SubjectBadge subject={task.subject} />
+            <TaskTypeBadge taskType={task.task_type} />
+            <PriorityBadge priority={task.priority} />
+            <CompletionBadge isCompleted={form.isCompleted} />
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+            <div>
+              <p className="text-[10px] font-medium text-slate-400">予定</p>
+              <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {formatMinutes(plannedMinutes)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-medium text-slate-400">実績</p>
+              <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {formatMinutes(actualMinutes)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-medium text-slate-400">差分</p>
+              <p
+                className={cn(
+                  "text-sm font-semibold tabular-nums",
+                  diffMinutes > 0
+                    ? "text-rose-600 dark:text-rose-400"
+                    : diffMinutes < 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-slate-600 dark:text-slate-300",
+                )}
+              >
+                {formatDiff(diffMinutes)}
+              </p>
+            </div>
+          </div>
+          {task.carried_over_from || task.carried_over_to ? (
+            <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-indigo-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-indigo-700 dark:text-indigo-300">
+              <Repeat2 className="size-3.5 shrink-0" />
+              {task.carried_over_from
+                ? "前日以前の未完了課題から繰り越された予定です。"
+                : "この課題は別の日に繰り越し済みです。"}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      <form id="task-form" onSubmit={handleSubmit} className="space-y-5" noValidate>
+        <div>
+          <Label htmlFor="task-title">
+            タイトル <span className="text-rose-500">*</span>
+          </Label>
+          <Input
+            id="task-title"
+            value={form.title}
+            onChange={(event) => update("title", event.target.value)}
+            placeholder="例：二次関数の演習問題"
+            maxLength={100}
+            autoFocus
+          />
+          <FieldError>{errors.title}</FieldError>
+        </div>
+
+        <div>
+          <Label>科目</Label>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {SUBJECTS.map((subject) => {
+              const meta = SUBJECT_META[subject];
+              const active = form.subject === subject;
+              return (
+                <button
+                  key={subject}
+                  type="button"
+                  onClick={() => update("subject", subject)}
+                  aria-pressed={active}
+                  className={cn(
+                    "flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-medium transition",
+                    active
+                      ? `${meta.chip} ring-2 ring-indigo-500/25`
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800",
+                  )}
+                >
+                  <span className={cn("size-2 rounded-full", meta.solid)} />
+                  {subject}
+                </button>
+              );
+            })}
+          </div>
+          <FieldError>{errors.subject}</FieldError>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="task-date">
+              日付 <span className="text-rose-500">*</span>
+            </Label>
+            <Input
+              id="task-date"
+              type="date"
+              value={form.date}
+              onChange={(event) => update("date", event.target.value)}
+            />
+            {isValidDateString(form.date) ? (
+              <FieldHint>{formatDateWithYearJa(form.date)}</FieldHint>
+            ) : null}
+            <FieldError>{errors.date}</FieldError>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="task-start">
+                開始 <span className="text-rose-500">*</span>
+              </Label>
+              <Input
+                id="task-start"
+                type="time"
+                value={form.startTime}
+                onChange={(event) => update("startTime", event.target.value)}
+              />
+              <FieldError>{errors.startTime}</FieldError>
+            </div>
+            <div>
+              <Label htmlFor="task-end">
+                終了 <span className="text-rose-500">*</span>
+              </Label>
+              <Input
+                id="task-end"
+                type="time"
+                value={form.endTime}
+                onChange={(event) => update("endTime", event.target.value)}
+              />
+              <FieldError>{errors.endTime}</FieldError>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl border border-indigo-200/60 bg-indigo-50/60 px-3 py-2 dark:border-indigo-400/20 dark:bg-indigo-400/10">
+          <span className="text-xs font-medium text-indigo-700 dark:text-indigo-300">
+            予定時間（自動計算）
+          </span>
+          <span className="text-sm font-semibold tabular-nums text-indigo-800 dark:text-indigo-200">
+            {formatMinutes(plannedMinutes)}
+          </span>
+        </div>
+
+        <DurationPrediction
+          subject={form.subject}
+          title={form.title}
+          targetPages={
+            form.targetPages.trim() === ""
+              ? null
+              : safeParseInt(form.targetPages)
+          }
+          targetQuestions={
+            form.targetQuestions.trim() === ""
+              ? null
+              : safeParseInt(form.targetQuestions)
+          }
+          startTime={form.startTime}
+          onApply={(endTime) => update("endTime", endTime)}
+        />
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label>優先度</Label>
+            <div className="grid grid-cols-3 gap-2">
+              {PRIORITIES.map((priority) => {
+                const active = form.priority === priority;
+                return (
+                  <button
+                    key={priority}
+                    type="button"
+                    onClick={() => update("priority", priority)}
+                    aria-pressed={active}
+                    className={cn(
+                      "flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-medium transition",
+                      active
+                        ? `${PRIORITY_META[priority].chip} ring-2 ring-indigo-500/25`
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "size-2 rounded-full",
+                        PRIORITY_META[priority].dot,
+                      )}
+                    />
+                    {priority}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <Label>課題の種類</Label>
+            <div className="grid grid-cols-3 gap-2">
+              {TASK_TYPES.map((taskType) => {
+                const active = form.taskType === taskType;
+                const Icon = TYPE_ICONS[TASK_TYPE_META[taskType].icon];
+                return (
+                  <button
+                    key={taskType}
+                    type="button"
+                    onClick={() => update("taskType", taskType)}
+                    aria-pressed={active}
+                    className={cn(
+                      "flex items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[11px] font-medium transition",
+                      active
+                        ? `${TASK_TYPE_META[taskType].chip} ring-2 ring-indigo-500/25`
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800",
+                    )}
+                  >
+                    <Icon className="size-3" />
+                    {taskType}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <Label className="flex items-center gap-1.5">
+            <Target className="size-3.5 text-slate-400" />
+            学習目標（任意）
+          </Label>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <div className="relative">
+                <Input
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  value={form.targetPages}
+                  onChange={(event) => update("targetPages", event.target.value)}
+                  placeholder="0"
+                  className="pr-12"
+                />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+                  ページ
+                </span>
+              </div>
+              <FieldError>{errors.targetPages}</FieldError>
+            </div>
+            <div>
+              <div className="relative">
+                <Input
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  value={form.targetQuestions}
+                  onChange={(event) =>
+                    update("targetQuestions", event.target.value)
+                  }
+                  placeholder="0"
+                  className="pr-10"
+                />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+                  問
+                </span>
+              </div>
+              <FieldError>{errors.targetQuestions}</FieldError>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <Label htmlFor="task-memo">メモ</Label>
+          <Textarea
+            id="task-memo"
+            value={form.memo}
+            onChange={(event) => update("memo", event.target.value)}
+            placeholder="学習内容、使用する教材、補足など"
+            maxLength={2000}
+            rows={3}
+          />
+          <FieldError>{errors.memo}</FieldError>
+        </div>
+
+        {isEdit ? (
+          <div className="space-y-3 rounded-xl border border-slate-200/80 p-3 dark:border-slate-700">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div className="w-full sm:max-w-[180px]">
+                <Label htmlFor="task-actual">実績時間（分）</Label>
+                <Input
+                  id="task-actual"
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  value={form.actualMinutes}
+                  onChange={(event) =>
+                    update("actualMinutes", event.target.value)
+                  }
+                />
+                <FieldError>{errors.actualMinutes}</FieldError>
+              </div>
+              <button
+                type="button"
+                onClick={() => update("isCompleted", !form.isCompleted)}
+                aria-pressed={form.isCompleted}
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition",
+                  form.isCompleted
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-300"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-4 items-center justify-center rounded border",
+                    form.isCompleted
+                      ? "border-emerald-500 bg-emerald-500 text-white"
+                      : "border-slate-300 dark:border-slate-600",
+                  )}
+                >
+                  {form.isCompleted ? <Check className="size-3" /> : null}
+                </span>
+                完了にする
+              </button>
+            </div>
+
+            <StudyTimer
+              key={task!.id}
+              taskId={task!.id}
+              initialMinutes={actualMinutes}
+              onApply={(total) => update("actualMinutes", String(total))}
+            />
+          </div>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+}
