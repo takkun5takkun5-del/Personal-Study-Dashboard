@@ -14,10 +14,10 @@ import {
   toContextTask,
   type StudyContext,
 } from "./context";
-import { parseAiJson } from "./json";
+import { generateJsonWithRetry } from "./json";
 import { inputBudgetForProvider } from "./prompt-budget";
 import { buildPlannerPrompt } from "./prompts";
-import { modelOverrideFor, resolveProvider } from "./provider";
+import { modelOverrideFor, resolveProviderForFeature } from "./provider";
 import {
   estimateUnitMinutes,
   planReverse,
@@ -184,7 +184,10 @@ export async function generateTestPlanFor(options: {
     return { ok: false, error: "テスト日は180日以内にしてください。" };
   }
 
-  const provider = resolveProvider(options.preferredProvider);
+  const provider = resolveProviderForFeature(
+    "planner",
+    options.preferredProvider,
+  );
   if (!provider) {
     throw new AiError(
       "missing_key",
@@ -292,19 +295,25 @@ export async function generateTestPlanFor(options: {
       reverse,
     },
     context,
-    inputBudgetForProvider(provider.id, 2400),
+    inputBudgetForProvider(provider.id, 4000),
   );
 
-  const result = await provider.generate({
-    system: prompt.system,
-    messages: [{ role: "user", content: prompt.user }],
-    json: true,
-    temperature: 0.3,
-    maxTokens: 2400,
-    model: modelOverrideFor(provider.id, options.preferredProvider, options.model),
-  });
-
-  const parsed = parseAiJson(aiTestPlanResponseSchema, result.text);
+  const { data: parsed, result } = await generateJsonWithRetry(
+    provider,
+    {
+      system: prompt.system,
+      messages: [{ role: "user", content: prompt.user }],
+      json: true,
+      temperature: 0.3,
+      maxTokens: 4000,
+      model: modelOverrideFor(
+        provider.id,
+        options.preferredProvider,
+        options.model,
+      ),
+    },
+    aiTestPlanResponseSchema,
+  );
   const validated = validateItems(
     parsed,
     options.input,

@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { jstDayRange } from "@/lib/date";
 import type { StudyTask } from "@/lib/types";
 import { fetchTasksBetween } from "./context";
-import { parseAiJson } from "./json";
+import { generateJsonWithRetry } from "./json";
 import { buildReportPrompt } from "./prompts";
 import { modelOverrideFor, resolveProvider } from "./provider";
 import {
@@ -163,16 +163,20 @@ export async function generateDailyReportFor(options: {
   let content: AiReportContent;
   let model: string;
   try {
-    const result = await provider.generate({
-      system: prompt.system,
-      messages: [{ role: "user", content: prompt.user }],
-      json: true,
-      temperature: 0.3,
-      maxTokens: 1800,
-      model: requestedModel,
-    });
+    const { data, result } = await generateJsonWithRetry(
+      provider,
+      {
+        system: prompt.system,
+        messages: [{ role: "user", content: prompt.user }],
+        json: true,
+        temperature: 0.3,
+        maxTokens: 1800,
+        model: requestedModel,
+      },
+      aiReportContentSchema,
+    );
     model = result.model;
-    content = parseAiJson(aiReportContentSchema, result.text);
+    content = data;
   } catch (error) {
     const message = friendlyAiError(error).slice(0, 1000);
     // Keep a previously successful report if a force regeneration fails.

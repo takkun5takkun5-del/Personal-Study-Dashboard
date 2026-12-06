@@ -14,10 +14,10 @@ import {
   type ContextTask,
   type StudyContext,
 } from "./context";
-import { parseAiJson } from "./json";
+import { generateJsonWithRetry } from "./json";
 import { inputBudgetForProvider } from "./prompt-budget";
 import { buildSchedulePrompt } from "./prompts";
-import { modelOverrideFor, resolveProvider } from "./provider";
+import { modelOverrideFor, resolveProviderForFeature } from "./provider";
 import {
   AiError,
   aiScheduleResponseSchema,
@@ -231,7 +231,10 @@ export async function generateScheduleProposalFor(options: {
   preferredProvider?: string | null;
   model?: string | null;
 }): Promise<{ ok: boolean; proposalId?: string; error?: string }> {
-  const provider = resolveProvider(options.preferredProvider);
+  const provider = resolveProviderForFeature(
+    "schedule",
+    options.preferredProvider,
+  );
   if (!provider) {
     throw new AiError(
       "missing_key",
@@ -242,18 +245,24 @@ export async function generateScheduleProposalFor(options: {
   const context = await buildStudyContext(options.supabase, options.userId);
   const prompt = buildSchedulePrompt(
     context,
-    inputBudgetForProvider(provider.id, 1800),
+    inputBudgetForProvider(provider.id, 2400),
   );
-  const result = await provider.generate({
-    system: prompt.system,
-    messages: [{ role: "user", content: prompt.user }],
-    json: true,
-    temperature: 0.3,
-    maxTokens: 1800,
-    model: modelOverrideFor(provider.id, options.preferredProvider, options.model),
-  });
-
-  const parsed = parseAiJson(aiScheduleResponseSchema, result.text);
+  const { data: parsed, result } = await generateJsonWithRetry(
+    provider,
+    {
+      system: prompt.system,
+      messages: [{ role: "user", content: prompt.user }],
+      json: true,
+      temperature: 0.3,
+      maxTokens: 2400,
+      model: modelOverrideFor(
+        provider.id,
+        options.preferredProvider,
+        options.model,
+      ),
+    },
+    aiScheduleResponseSchema,
+  );
   const changes = validateScheduleChanges(parsed.changes, context);
   const applicable = changes.filter((change) => !change.warning);
 
