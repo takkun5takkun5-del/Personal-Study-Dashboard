@@ -6,16 +6,17 @@ import { ArrowRight, CalendarDays } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TaskCompletionToggle } from "@/components/tasks/task-completion-toggle";
 import { TaskDialog } from "@/components/tasks/task-dialog";
+import { TaskFocusControl } from "@/components/tasks/task-focus-control";
 import { NewTaskButton } from "@/components/tasks/new-task-button";
 import {
   PriorityBadge,
   SubjectBadge,
   TaskTypeBadge,
 } from "@/components/tasks/task-badges";
-import { jstTimeOf } from "@/lib/date";
 import { SUBJECT_META } from "@/lib/constants";
 import type { StudyTask } from "@/lib/types";
 import { cn, formatDiff, formatMinutes } from "@/lib/utils";
+import { taskStartTimeLabel, taskTargetLabel } from "@/lib/task-display";
 
 export function DashboardTodayList({
   tasks,
@@ -59,8 +60,8 @@ export function DashboardTodayList({
                 task.is_completed && "opacity-70",
               )}
             >
-              <span className="w-10 shrink-0 text-right text-[11px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
-                {jstTimeOf(task.start_at)}
+              <span className="w-12 shrink-0 text-right text-[10px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                {taskStartTimeLabel(task)}
               </span>
               <span
                 className={cn(
@@ -92,21 +93,30 @@ export function DashboardTodayList({
                   ) : null}
                 </div>
               </div>
+              <TaskFocusControl
+                taskId={task.id}
+                inProgressSince={task.in_progress_since}
+                isCompleted={task.is_completed}
+                targetMinutes={task.planned_minutes}
+              />
               <div className="hidden shrink-0 text-right sm:block">
                 <p className="text-[10px] text-slate-400">
-                  予定 {formatMinutes(task.planned_minutes)}
+                  目標 {taskTargetLabel(task.planned_minutes)}
                 </p>
                 <p
                   className={cn(
                     "text-[10px] font-medium tabular-nums",
-                    diff > 0
+                    task.planned_minutes > 0 && diff > 0
                       ? "text-rose-600 dark:text-rose-400"
-                      : diff < 0
+                      : task.planned_minutes > 0 && diff < 0
                         ? "text-emerald-600 dark:text-emerald-400"
                         : "text-slate-400",
                   )}
                 >
-                  実績 {formatMinutes(task.actual_minutes)}（{formatDiff(diff)}）
+                  実績 {formatMinutes(task.actual_minutes)}
+                  {task.planned_minutes > 0
+                    ? `（${formatDiff(diff)}）`
+                    : ""}
                 </p>
               </div>
             </div>

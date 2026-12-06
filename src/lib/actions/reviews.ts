@@ -13,6 +13,7 @@ import {
   jstDateOf,
   jstDateTimeToUtc,
   jstTimeOf,
+  minutesBetween,
 } from "@/lib/date";
 import type { ActionResult, ReviewInput, StudyTask } from "@/lib/types";
 
@@ -149,14 +150,19 @@ export async function carryOverTask(input: {
   }
 
   const plannedMinutes = Math.max(
-    1,
-    parsed.data.plannedMinutes ?? task.planned_minutes ?? 1,
+    0,
+    parsed.data.plannedMinutes ?? task.planned_minutes ?? 0,
   );
+  const hasStartTime = task.has_start_time !== false;
   const start = jstDateTimeToUtc(
     parsed.data.targetDate,
-    jstTimeOf(task.start_at),
+    hasStartTime ? jstTimeOf(task.start_at) : "00:00",
   );
-  const end = new Date(start.getTime() + plannedMinutes * 60_000);
+  const visualMinutes =
+    plannedMinutes > 0
+      ? plannedMinutes
+      : Math.max(60, minutesBetween(task.start_at, task.end_at));
+  const end = new Date(start.getTime() + visualMinutes * 60_000);
 
   const { data: created, error: insertError } = await supabase
     .from("study_tasks")
@@ -167,6 +173,7 @@ export async function carryOverTask(input: {
       start_at: start.toISOString(),
       end_at: end.toISOString(),
       planned_minutes: plannedMinutes,
+      has_start_time: hasStartTime,
       actual_minutes: 0,
       memo: task.memo,
       is_completed: false,

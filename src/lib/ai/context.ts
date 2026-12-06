@@ -19,6 +19,7 @@ export type ContextTask = {
   date: string;
   start: string;
   end: string;
+  hasStartTime: boolean;
   plannedMinutes: number;
   actualMinutes: number;
   completed: boolean;
@@ -50,6 +51,7 @@ export function toContextTask(task: StudyTask): ContextTask {
     date: jstDateOf(task.start_at),
     start: task.start_at,
     end: task.end_at,
+    hasStartTime: task.has_start_time !== false,
     plannedMinutes: task.planned_minutes,
     actualMinutes: task.actual_minutes,
     completed: task.is_completed,

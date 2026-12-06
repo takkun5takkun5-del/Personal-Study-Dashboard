@@ -186,7 +186,11 @@ export function validateScheduleChanges(
   ];
   const taskMap = new Map(allTasks.map((task) => [task.id, task]));
   const intervals = allTasks
-    .filter((task) => new Date(task.end).getTime() > Date.now() - 24 * 3600_000)
+    .filter(
+      (task) =>
+        task.hasStartTime &&
+        new Date(task.end).getTime() > Date.now() - 24 * 3600_000,
+    )
     .map(contextTaskToInterval);
   const movedIds = new Set<string>();
 
@@ -354,12 +358,14 @@ export async function applyScheduleProposalFor(options: {
   };
   const tasks = await fetchTasksBetween(supabase, userId, startIso, endIso);
   const taskMap = new Map(tasks.map((task) => [task.id, task]));
-  const intervals: Interval[] = tasks.map((task) => ({
-    id: task.id,
-    start: new Date(task.start_at).getTime(),
-    end: new Date(task.end_at).getTime(),
-    label: task.title,
-  }));
+  const intervals: Interval[] = tasks
+    .filter((task) => task.has_start_time !== false)
+    .map((task) => ({
+      id: task.id,
+      start: new Date(task.start_at).getTime(),
+      end: new Date(task.end_at).getTime(),
+      label: task.title,
+    }));
 
   let applied = 0;
   let failed = 0;
@@ -418,6 +424,7 @@ export async function applyScheduleProposalFor(options: {
           start_at: new Date(startMs).toISOString(),
           end_at: new Date(endMs).toISOString(),
           planned_minutes: duration,
+          has_start_time: true,
         })
         .eq("id", task.id)
         .eq("user_id", userId);
@@ -454,6 +461,7 @@ export async function applyScheduleProposalFor(options: {
           start_at: new Date(startMs).toISOString(),
           end_at: new Date(endMs).toISOString(),
           planned_minutes: duration,
+          has_start_time: true,
           priority: change.priority,
           task_type: "通常課題",
           memo: "AIスケジュール調整で追加",

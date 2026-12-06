@@ -38,6 +38,8 @@ export async function syncNotificationsForUser(
 
   for (const task of tasks) {
     if (task.is_completed) continue;
+    // 開始時刻が未設定のタスクは時刻ベースの通知を出さない。
+    if (task.has_start_time === false) continue;
     const start = new Date(task.start_at).getTime();
     if (Number.isNaN(start)) continue;
 
@@ -46,7 +48,7 @@ export async function syncNotificationsForUser(
         userId,
         kind: "task_start",
         title: `${jstTimeOf(task.start_at)} から「${task.title}」`,
-        body: `${task.subject}・予定 ${task.planned_minutes}分。そろそろ学習を始めましょう。`,
+        body: `${task.subject}${task.planned_minutes > 0 ? `・目標 ${task.planned_minutes}分` : ""}。そろそろ学習を始めましょう。`,
         href: "/dashboard",
         dedupeKey: `task-start:${task.id}`,
       });

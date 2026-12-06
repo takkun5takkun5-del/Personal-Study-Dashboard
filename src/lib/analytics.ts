@@ -52,6 +52,7 @@ export function summarizeTasks(tasks: StudyTask[]): TaskSummary {
   let completed = 0;
   let plannedMinutes = 0;
   let actualMinutes = 0;
+  let trackedActualMinutes = 0;
   let overtimeMinutes = 0;
   let undertimeMinutes = 0;
 
@@ -59,10 +60,14 @@ export function summarizeTasks(tasks: StudyTask[]): TaskSummary {
     if (task.is_completed) completed += 1;
     plannedMinutes += task.planned_minutes;
     actualMinutes += task.actual_minutes;
-    if (task.actual_minutes > 0) {
-      const diff = task.actual_minutes - task.planned_minutes;
-      if (diff > 0) overtimeMinutes += diff;
-      if (diff < 0) undertimeMinutes += Math.abs(diff);
+    // 目標時間が未設定のタスクは「予定との差」や超過判定に含めない。
+    if (task.planned_minutes > 0) {
+      trackedActualMinutes += task.actual_minutes;
+      if (task.actual_minutes > 0) {
+        const diff = task.actual_minutes - task.planned_minutes;
+        if (diff > 0) overtimeMinutes += diff;
+        if (diff < 0) undertimeMinutes += Math.abs(diff);
+      }
     }
   }
 
@@ -74,7 +79,7 @@ export function summarizeTasks(tasks: StudyTask[]): TaskSummary {
     plannedMinutes,
     actualMinutes,
     completionRate: total > 0 ? Math.round((completed / total) * 100) : 0,
-    diffMinutes: actualMinutes - plannedMinutes,
+    diffMinutes: trackedActualMinutes - plannedMinutes,
     overtimeMinutes,
     undertimeMinutes,
   };
@@ -94,15 +99,24 @@ export function summarizeBySubject(tasks: StudyTask[]): SubjectStat[] {
       overtimeMinutes: summary.overtimeMinutes,
       completionRate: summary.completionRate,
       averageDiffMinutes:
-        subjectTasks.filter((task) => task.actual_minutes > 0).length > 0
+        subjectTasks.filter(
+          (task) => task.actual_minutes > 0 && task.planned_minutes > 0,
+        ).length > 0
           ? Math.round(
               subjectTasks
-                .filter((task) => task.actual_minutes > 0)
+                .filter(
+                  (task) =>
+                    task.actual_minutes > 0 && task.planned_minutes > 0,
+                )
                 .reduce(
-                  (sum, task) => sum + (task.actual_minutes - task.planned_minutes),
+                  (sum, task) =>
+                    sum + (task.actual_minutes - task.planned_minutes),
                   0,
                 ) /
-                subjectTasks.filter((task) => task.actual_minutes > 0).length,
+                subjectTasks.filter(
+                  (task) =>
+                    task.actual_minutes > 0 && task.planned_minutes > 0,
+                ).length,
             )
           : 0,
     };

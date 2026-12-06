@@ -76,11 +76,13 @@ function validateItems(
   const intervals: Interval[] = [
     ...context.todayTasks,
     ...context.upcomingTasks,
-  ].map((task) => ({
-    start: new Date(task.start).getTime(),
-    end: new Date(task.end).getTime(),
-    label: task.title,
-  }));
+  ]
+    .filter((task) => task.hasStartTime)
+    .map((task) => ({
+      start: new Date(task.start).getTime(),
+      end: new Date(task.end).getTime(),
+      label: task.title,
+    }));
 
   const existingMinutes = new Map<string, number>();
   for (const task of [...context.todayTasks, ...context.upcomingTasks]) {
@@ -407,11 +409,13 @@ export async function applyTestPlanFor(options: {
     endIso: jstDateTimeToUtc(addDaysToDateString(today, 181), "00:00").toISOString(),
   };
   const tasks = await fetchTasksBetween(supabase, userId, startIso, endIso);
-  const intervals: Interval[] = tasks.map((task) => ({
-    start: new Date(task.start_at).getTime(),
-    end: new Date(task.end_at).getTime(),
-    label: task.title,
-  }));
+  const intervals: Interval[] = tasks
+    .filter((task) => task.has_start_time !== false)
+    .map((task) => ({
+      start: new Date(task.start_at).getTime(),
+      end: new Date(task.end_at).getTime(),
+      label: task.title,
+    }));
 
   const dailyLimit = (planRow.daily_minutes as number | null) ?? 0;
   const existingMinutesByDate = new Map<string, number>();
@@ -468,6 +472,7 @@ export async function applyTestPlanFor(options: {
         start_at: new Date(startMs).toISOString(),
         end_at: new Date(endMs).toISOString(),
         planned_minutes: itemMinutes,
+        has_start_time: true,
         priority: item.isReview ? "高" : "中",
         task_type: "通常課題",
         memo: item.focus

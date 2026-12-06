@@ -48,6 +48,7 @@ import {
 } from "@/lib/analytics";
 import { SUBJECT_META, TASK_TYPE_META } from "@/lib/constants";
 import { cn, formatDiff, formatMinutes, formatPercent } from "@/lib/utils";
+import { taskTimeRangeLabel } from "@/lib/task-display";
 
 export const dynamic = "force-dynamic";
 
@@ -115,12 +116,16 @@ export default async function DashboardPage() {
       .filter(
         (task) =>
           !task.is_completed &&
+          task.has_start_time !== false &&
           timeStringToMinutes(jstTimeOf(task.start_at)) >= now,
       )
       .sort(
         (a, b) =>
           new Date(a.start_at).getTime() - new Date(b.start_at).getTime(),
       )[0] ??
+    todayTasks.find(
+      (task) => !task.is_completed && task.has_start_time !== false,
+    ) ??
     todayTasks.find((task) => !task.is_completed) ??
     null;
 
@@ -216,7 +221,7 @@ export default async function DashboardPage() {
                       {nextTask.title}
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      {jstTimeOf(nextTask.start_at)} – {jstTimeOf(nextTask.end_at)}
+                      {taskTimeRangeLabel(nextTask)}
                       <span className="ml-1.5">・ {nextTask.subject}</span>
                     </p>
                   </div>

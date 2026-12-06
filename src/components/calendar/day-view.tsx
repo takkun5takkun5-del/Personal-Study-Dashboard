@@ -22,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Progress, ProgressRing } from "@/components/ui/progress";
 import { TaskCompletionToggle } from "@/components/tasks/task-completion-toggle";
+import { TaskFocusControl } from "@/components/tasks/task-focus-control";
 import {
   CompletionBadge,
   PriorityBadge,
@@ -44,6 +45,11 @@ import {
   formatMinutes,
   formatPercent,
 } from "@/lib/utils";
+import {
+  taskStartTimeLabel,
+  taskTargetLabel,
+  taskTimeRangeLabel,
+} from "@/lib/task-display";
 
 const emptySubscribe = () => () => {};
 const getClientSnapshot = () => true;
@@ -89,12 +95,14 @@ export function DayView({
 
   const nextTask = useMemo(() => {
     if (remaining.length === 0) return null;
-    if (!isToday) return remaining[0];
+    const timed = remaining.filter((task) => task.has_start_time !== false);
+    if (timed.length === 0) return remaining[0];
+    if (!isToday) return timed[0];
     return (
-      remaining.find(
+      timed.find(
         (task) =>
           timeStringToMinutes(jstTimeOf(task.start_at)) >= effectiveNow,
-      ) ?? remaining[0]
+      ) ?? timed[0]
     );
   }, [remaining, isToday, effectiveNow]);
 
@@ -193,8 +201,10 @@ export function DayView({
                 {nextTask.title}
               </p>
               <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                {jstTimeOf(nextTask.start_at)} – {jstTimeOf(nextTask.end_at)}
-                {isToday && mounted
+                {taskTimeRangeLabel(nextTask)}
+                {isToday &&
+                mounted &&
+                nextTask.has_start_time !== false
                   ? timeStringToMinutes(jstTimeOf(nextTask.start_at)) >
                     effectiveNow
                     ? ` ・ あと${formatMinutes(
@@ -305,12 +315,22 @@ export function DayView({
                       task.is_completed && "bg-slate-50/70 dark:bg-slate-900/20",
                     )}
                   >
-                    <div className="w-12 shrink-0 text-right sm:w-14">
-                      <p className="text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                        {jstTimeOf(task.start_at)}
+                    <div className="w-14 shrink-0 text-right sm:w-16">
+                      <p
+                        className={cn(
+                          "font-semibold tabular-nums text-slate-900 dark:text-slate-100",
+                          task.has_start_time === false
+                            ? "text-[10px] leading-tight text-slate-400"
+                            : "text-xs",
+                        )}
+                      >
+                        {taskStartTimeLabel(task)}
                       </p>
                       <p className="text-[10px] tabular-nums text-slate-400">
-                        {jstTimeOf(task.end_at)}
+                        {task.has_start_time !== false &&
+                        task.planned_minutes > 0
+                          ? jstTimeOf(task.end_at)
+                          : ""}
                       </p>
                     </div>
                     <span
@@ -347,7 +367,7 @@ export function DayView({
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
                         <span className="inline-flex items-center gap-1">
                           <Timer className="size-3" />
-                          予定 {formatMinutes(task.planned_minutes)}
+                          目標 {taskTargetLabel(task.planned_minutes)}
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <CheckCircle2 className="size-3" />
@@ -381,19 +401,26 @@ export function DayView({
                         </p>
                       ) : null}
                     </div>
+                    <TaskFocusControl
+                      taskId={task.id}
+                      inProgressSince={task.in_progress_since}
+                      isCompleted={task.is_completed}
+                      targetMinutes={task.planned_minutes}
+                      className="mt-0.5"
+                    />
                     <div className="hidden shrink-0 text-right sm:block">
                       <p className="text-[10px] text-slate-400">差分</p>
                       <p
                         className={cn(
                           "text-xs font-semibold tabular-nums",
-                          diff > 0
+                          task.planned_minutes > 0 && diff > 0
                             ? "text-rose-600 dark:text-rose-400"
-                            : diff < 0
+                            : task.planned_minutes > 0 && diff < 0
                               ? "text-emerald-600 dark:text-emerald-400"
                               : "text-slate-500",
                         )}
                       >
-                        {formatDiff(diff)}
+                        {task.planned_minutes > 0 ? formatDiff(diff) : "—"}
                       </p>
                       <p className="mt-0.5 text-[9px] text-slate-400">
                         {formatDateTimeJa(task.updated_at)}

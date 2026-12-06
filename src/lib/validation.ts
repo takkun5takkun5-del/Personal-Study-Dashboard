@@ -23,8 +23,18 @@ export const taskInputSchema = z
       .max(100, "タイトルは100文字以内で入力してください"),
     subject: z.enum(SUBJECTS),
     date: dateString,
-    startTime: timeString,
-    endTime: timeString,
+    startTime: z
+      .union([timeString, z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value ? value : null)),
+    targetMinutes: z
+      .number()
+      .int("整数で入力してください")
+      .min(0, "0以上で入力してください")
+      .max(1440, "24時間以内で入力してください")
+      .nullable()
+      .optional()
+      .transform((value) => (typeof value === "number" ? value : null)),
     priority: z.enum(PRIORITIES),
     taskType: z.enum(TASK_TYPES),
     targetPages: z
@@ -40,10 +50,6 @@ export const taskInputSchema = z
       .max(100000, "値が大きすぎます")
       .nullable(),
     memo: z.string().max(2000, "メモは2000文字以内で入力してください"),
-  })
-  .refine((value) => value.endTime > value.startTime, {
-    message: "終了時刻は開始時刻より後にしてください",
-    path: ["endTime"],
   });
 
 export type TaskInputValues = z.infer<typeof taskInputSchema>;
@@ -89,7 +95,7 @@ export const reviewInputSchema = z.object({
 export const carryOverSchema = z.object({
   taskId: z.string().min(1),
   targetDate: dateString,
-  plannedMinutes: z.number().int().min(1).max(1440).optional(),
+  plannedMinutes: z.number().int().min(0).max(1440).optional(),
 });
 
 export const chatMessageSchema = z

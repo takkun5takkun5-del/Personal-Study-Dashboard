@@ -40,7 +40,6 @@ import { taskTimeDiff, summarizeTasks } from "@/lib/analytics";
 import {
   addDaysToDateString,
   formatDateWithYearJa,
-  jstTimeOf,
   relativeDateLabel,
   todayJst,
 } from "@/lib/date";
@@ -56,6 +55,7 @@ import {
   formatMinutes,
   formatPercent,
 } from "@/lib/utils";
+import { taskTargetLabel, taskTimeRangeLabel } from "@/lib/task-display";
 
 type DetailState = {
   reasons: PostponeReason[];
@@ -183,8 +183,8 @@ export function ReviewClient({
       toast.error("繰り越し先の日付を選択してください。");
       return;
     }
-    if (!Number.isFinite(planned) || planned < 1 || planned > 1440) {
-      toast.error("予定時間は1〜1440分で入力してください。");
+    if (!Number.isFinite(planned) || planned < 0 || planned > 1440) {
+      toast.error("目標時間は0〜1440分で入力してください。");
       return;
     }
 
@@ -294,7 +294,7 @@ export function ReviewClient({
           tone="rose"
         />
         <StatCard
-          label="予定時間"
+          label="目標時間"
           value={formatMinutes(summaryStats.plannedMinutes)}
           icon={<Timer className="size-4" />}
           tone="blue"
@@ -349,7 +349,7 @@ export function ReviewClient({
               <div>
                 <CardTitle>時間超過の分析</CardTitle>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  課題ごとの予定時間と実績時間の差
+                  課題ごとの目標時間と実績時間の差
                 </p>
               </div>
               <Badge variant={summaryStats.overtimeMinutes > 0 ? "warning" : "success"}>
@@ -359,7 +359,7 @@ export function ReviewClient({
             <CardContent>
               <div className="hidden grid-cols-[minmax(0,1.8fr)_repeat(4,minmax(0,0.7fr))] gap-2 border-b border-slate-100 pb-2 text-[10px] font-medium uppercase tracking-wide text-slate-400 dark:border-slate-800 sm:grid">
                 <span>課題</span>
-                <span className="text-right">予定</span>
+                <span className="text-right">目標</span>
                 <span className="text-right">実績</span>
                 <span className="text-right">差</span>
                 <span className="text-right">超過率</span>
@@ -398,9 +398,9 @@ export function ReviewClient({
                         </div>
                       </div>
                       <div className="flex items-center justify-between text-[11px] sm:block sm:text-right">
-                        <span className="text-slate-400 sm:hidden">予定</span>
+                        <span className="text-slate-400 sm:hidden">目標</span>
                         <span className="tabular-nums text-slate-600 dark:text-slate-300">
-                          {formatMinutes(task.planned_minutes)}
+                          {taskTargetLabel(task.planned_minutes)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[11px] sm:block sm:text-right">
@@ -414,14 +414,16 @@ export function ReviewClient({
                         <span
                           className={cn(
                             "font-semibold tabular-nums",
-                            diffMinutes > 0
+                            task.planned_minutes > 0 && diffMinutes > 0
                               ? "text-rose-600 dark:text-rose-400"
-                              : diffMinutes < 0
+                              : task.planned_minutes > 0 && diffMinutes < 0
                                 ? "text-emerald-600 dark:text-emerald-400"
                                 : "text-slate-500",
                           )}
                         >
-                          {formatDiff(diffMinutes)}
+                          {task.planned_minutes > 0
+                            ? formatDiff(diffMinutes)
+                            : "—"}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[11px] sm:block sm:text-right">
@@ -498,20 +500,22 @@ export function ReviewClient({
                               {task.title}
                             </p>
                             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                              {jstTimeOf(task.start_at)} – {jstTimeOf(task.end_at)} ・
-                              予定 {formatMinutes(task.planned_minutes)} ・ 実績{" "}
+                              {taskTimeRangeLabel(task)} ・ 目標{" "}
+                              {taskTargetLabel(task.planned_minutes)} ・ 実績{" "}
                               {formatMinutes(task.actual_minutes)}
                               <span
                                 className={cn(
                                   "ml-1.5 font-medium tabular-nums",
-                                  diff > 0
+                                  task.planned_minutes > 0 && diff > 0
                                     ? "text-rose-600 dark:text-rose-400"
-                                    : diff < 0
+                                    : task.planned_minutes > 0 && diff < 0
                                       ? "text-emerald-600 dark:text-emerald-400"
                                       : "",
                                 )}
                               >
-                                （{formatDiff(diff)}）
+                                {task.planned_minutes > 0
+                                  ? `（${formatDiff(diff)}）`
+                                  : ""}
                               </span>
                             </p>
                           </div>
@@ -592,12 +596,12 @@ export function ReviewClient({
                               </div>
                               <div>
                                 <Label htmlFor={`carry-minutes-${task.id}`}>
-                                  予定時間（分）
+                                  目標時間（分）
                                 </Label>
                                 <Input
                                   id={`carry-minutes-${task.id}`}
                                   type="number"
-                                  min={1}
+                                  min={0}
                                   max={1440}
                                   value={detail?.plannedMinutes ?? ""}
                                   onChange={(event) =>
@@ -657,20 +661,20 @@ export function ReviewClient({
                       </span>
                       <span className="text-slate-400">{task.subject}</span>
                       <span className="tabular-nums text-slate-500">
-                        {formatMinutes(task.planned_minutes)} →{" "}
+                        {taskTargetLabel(task.planned_minutes)} →{" "}
                         {formatMinutes(task.actual_minutes)}
                       </span>
                       <span
                         className={cn(
                           "w-14 text-right font-medium tabular-nums",
-                          diff > 0
+                          task.planned_minutes > 0 && diff > 0
                             ? "text-rose-600 dark:text-rose-400"
-                            : diff < 0
+                            : task.planned_minutes > 0 && diff < 0
                               ? "text-emerald-600 dark:text-emerald-400"
                               : "text-slate-400",
                         )}
                       >
-                        {formatDiff(diff)}
+                        {task.planned_minutes > 0 ? formatDiff(diff) : "—"}
                       </span>
                     </div>
                   );

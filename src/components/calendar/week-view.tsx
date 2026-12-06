@@ -142,6 +142,17 @@ export function WeekView({
     return map;
   }, [tasks]);
 
+  const unscheduledByDay = useMemo(
+    () =>
+      days.map((day) =>
+        (byDate.get(day) ?? []).filter(
+          (task) => task.has_start_time === false,
+        ),
+      ),
+    [days, byDate],
+  );
+  const hasUnscheduled = unscheduledByDay.some((list) => list.length > 0);
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 7 * HOUR_HEIGHT;
@@ -236,6 +247,75 @@ export function WeekView({
             })}
           </div>
 
+          {hasUnscheduled ? (
+            <div className="grid grid-cols-[56px_repeat(7,minmax(0,1fr))] border-b border-slate-200/80 bg-amber-50/50 dark:border-slate-800 dark:bg-amber-400/5">
+              <div className="px-1 py-1.5 text-[9px] font-medium leading-tight text-amber-600 dark:text-amber-400">
+                時間未設定
+              </div>
+              {days.map((day, index) => {
+                const list = unscheduledByDay[index];
+                return (
+                  <div
+                    key={day}
+                    className="min-w-0 space-y-0.5 border-l border-slate-200/70 p-1 dark:border-slate-800"
+                  >
+                    {list.slice(0, 2).map((task) => {
+                      const meta = SUBJECT_META[task.subject];
+                      return (
+                        <button
+                          key={task.id}
+                          type="button"
+                          draggable
+                          onDragStart={(event) => {
+                            event.stopPropagation();
+                            event.dataTransfer.setData(
+                              "text/task-id",
+                              task.id,
+                            );
+                            event.dataTransfer.effectAllowed = "move";
+                          }}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenTask(task);
+                          }}
+                          title={`${task.title}（時間未設定）`}
+                          className={cn(
+                            "flex w-full items-center gap-1 rounded border px-1 py-0.5 text-left text-[9px] leading-tight transition hover:shadow-sm",
+                            meta.chip,
+                            task.is_completed &&
+                              "opacity-55 line-through",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "size-1.5 shrink-0 rounded-full",
+                              meta.solid,
+                            )}
+                          />
+                          <span className="truncate font-medium">
+                            {task.title}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {list.length > 2 ? (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpenDay(day);
+                        }}
+                        className="block w-full rounded px-1 py-0.5 text-left text-[9px] font-medium text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
+                      >
+                        +{list.length - 2}件
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
           <div
             ref={scrollRef}
             className="grid max-h-[660px] grid-cols-[56px_repeat(7,minmax(0,1fr))] overflow-y-auto"
@@ -253,7 +333,9 @@ export function WeekView({
             </div>
 
             {days.map((day) => {
-              const dayTasks = byDate.get(day) ?? [];
+              const dayTasks = (byDate.get(day) ?? []).filter(
+                (task) => task.has_start_time !== false,
+              );
               const isToday = day === today;
               return (
                 <div

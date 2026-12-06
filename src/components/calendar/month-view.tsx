@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { CalendarClock, Flag } from "lucide-react";
-import { getMonthGrid, jstDateOf, jstTimeOf } from "@/lib/date";
+import { getMonthGrid, jstDateOf } from "@/lib/date";
 import { SUBJECT_META } from "@/lib/constants";
 import type { StudyTask } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { taskStartTimeLabel } from "@/lib/task-display";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -153,7 +154,7 @@ export function MonthView({
                         event.stopPropagation();
                         onOpenTask(task);
                       }}
-                      title={`${jstTimeOf(task.start_at)} ${task.title}`}
+                      title={`${taskStartTimeLabel(task)} ${task.title}`}
                       className={cn(
                         "flex w-full items-center gap-1 rounded-md border px-1.5 py-1 text-left text-[10px] leading-tight transition hover:shadow-sm sm:text-[11px]",
                         meta.chip,
@@ -166,7 +167,7 @@ export function MonthView({
                         className={cn("size-1.5 shrink-0 rounded-full", meta.solid)}
                       />
                       <span className="hidden shrink-0 font-semibold tabular-nums opacity-80 sm:inline">
-                        {jstTimeOf(task.start_at)}
+                        {taskStartTimeLabel(task)}
                       </span>
                       <span className="min-w-0 flex-1 truncate font-medium">
                         {task.title}

@@ -21,7 +21,7 @@ import {
   Label,
   Textarea,
 } from "@/components/ui/form";
-import { StudyTimer } from "@/components/tasks/study-timer";
+import { TaskFocusControl } from "@/components/tasks/task-focus-control";
 import { DurationPrediction } from "@/components/tasks/duration-prediction";
 import {
   CompletionBadge,
@@ -50,6 +50,7 @@ import {
   type TaskType,
 } from "@/lib/types";
 import { cn, formatDiff, formatMinutes, safeParseInt } from "@/lib/utils";
+import { taskTargetLabel, taskTimeRangeLabel } from "@/lib/task-display";
 import { taskInputSchema } from "@/lib/validation";
 
 type FormState = {
@@ -57,7 +58,7 @@ type FormState = {
   subject: Subject;
   date: string;
   startTime: string;
-  endTime: string;
+  targetMinutes: string;
   priority: Priority;
   taskType: TaskType;
   targetPages: string;
@@ -83,8 +84,10 @@ function buildInitialForm(
       title: task.title,
       subject: task.subject,
       date: jstDateOf(task.start_at),
-      startTime: jstTimeOf(task.start_at),
-      endTime: jstTimeOf(task.end_at),
+      startTime:
+        task.has_start_time === false ? "" : jstTimeOf(task.start_at),
+      targetMinutes:
+        task.planned_minutes > 0 ? String(task.planned_minutes) : "",
       priority: task.priority,
       taskType: task.task_type,
       targetPages: task.target_pages == null ? "" : String(task.target_pages),
@@ -96,17 +99,13 @@ function buildInitialForm(
     };
   }
 
-  const start = initialStartTime ?? "18:00";
-  const end = minutesToTimeString(
-    Math.min(23 * 60 + 59, timeStringToMinutes(start) + 60),
-  );
-
   return {
     title: "",
     subject: "数学",
     date: initialDate ?? todayJst(),
-    startTime: start,
-    endTime: end,
+    // 開始時刻と目標時間は任意。空のままでもタスクを作成できる。
+    startTime: initialStartTime ?? "",
+    targetMinutes: "",
     priority: "中",
     taskType: "通常課題",
     targetPages: "",
@@ -147,10 +146,20 @@ function TaskDialogContent({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const plannedMinutes = useMemo(() => {
-    if (form.endTime <= form.startTime) return 0;
-    return timeStringToMinutes(form.endTime) - timeStringToMinutes(form.startTime);
-  }, [form.startTime, form.endTime]);
+  const plannedMinutes = useMemo(
+    () => Math.max(0, safeParseInt(form.targetMinutes) ?? 0),
+    [form.targetMinutes],
+  );
+
+  const estimatedEnd = useMemo(() => {
+    if (!form.startTime || plannedMinutes <= 0) return null;
+    return minutesToTimeString(
+      Math.min(
+        23 * 60 + 59,
+        timeStringToMinutes(form.startTime) + plannedMinutes,
+      ),
+    );
+  }, [form.startTime, plannedMinutes]);
 
   const actualMinutes = safeParseInt(form.actualMinutes) ?? 0;
   const diffMinutes = actualMinutes - plannedMinutes;
@@ -186,12 +195,26 @@ function TaskDialogContent({
       return;
     }
 
+    const targetMinutes =
+      form.targetMinutes.trim() === ""
+        ? null
+        : safeParseInt(form.targetMinutes);
+    if (
+      form.targetMinutes.trim() !== "" &&
+      (targetMinutes === null || targetMinutes < 0 || targetMinutes > 1440)
+    ) {
+      setErrors({
+        targetMinutes: "目標時間は0〜1440分（24時間）で入力してください",
+      });
+      return;
+    }
+
     const input = {
       title: form.title,
       subject: form.subject,
       date: form.date,
-      startTime: form.startTime,
-      endTime: form.endTime,
+      startTime: form.startTime.trim() === "" ? null : form.startTime,
+      targetMinutes,
       priority: form.priority,
       taskType: form.taskType,
       targetPages,
@@ -267,7 +290,7 @@ function TaskDialogContent({
       description={
         isEdit
           ? "内容を編集し、実績時間や完了状態を記録できます。"
-          : "学習する内容と時間を入力してください。"
+          : "学習する内容を入力してください。開始時刻と目標時間は任意です。"
       }
       size="lg"
       footer={
@@ -310,11 +333,17 @@ function TaskDialogContent({
             <PriorityBadge priority={task.priority} />
             <CompletionBadge isCompleted={form.isCompleted} />
           </div>
+          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+            {taskTimeRangeLabel(task)}
+            {task.planned_minutes > 0
+              ? ` ・ 目標 ${formatMinutes(task.planned_minutes)}`
+              : " ・ 目標時間は未設定"}
+          </p>
           <div className="mt-3 grid grid-cols-3 gap-2 text-center">
             <div>
-              <p className="text-[10px] font-medium text-slate-400">予定</p>
+              <p className="text-[10px] font-medium text-slate-400">目標</p>
               <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                {formatMinutes(plannedMinutes)}
+                {taskTargetLabel(plannedMinutes)}
               </p>
             </div>
             <div>
@@ -335,7 +364,7 @@ function TaskDialogContent({
                       : "text-slate-600 dark:text-slate-300",
                 )}
               >
-                {formatDiff(diffMinutes)}
+                {plannedMinutes > 0 ? formatDiff(diffMinutes) : "—"}
               </p>
             </div>
           </div>
@@ -410,41 +439,97 @@ function TaskDialogContent({
             ) : null}
             <FieldError>{errors.date}</FieldError>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <Label htmlFor="task-start">
-                開始 <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="task-start"
-                type="time"
-                value={form.startTime}
-                onChange={(event) => update("startTime", event.target.value)}
-              />
-              <FieldError>{errors.startTime}</FieldError>
-            </div>
-            <div>
-              <Label htmlFor="task-end">
-                終了 <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="task-end"
-                type="time"
-                value={form.endTime}
-                onChange={(event) => update("endTime", event.target.value)}
-              />
-              <FieldError>{errors.endTime}</FieldError>
-            </div>
+          <div>
+            <Label htmlFor="task-start">取り掛かり時間（任意）</Label>
+            <Input
+              id="task-start"
+              type="time"
+              value={form.startTime}
+              onChange={(event) => update("startTime", event.target.value)}
+            />
+            <FieldHint>
+              未入力でも登録できます。開始するときにストップウォッチで計測できます。
+            </FieldHint>
+            <FieldError>{errors.startTime}</FieldError>
           </div>
         </div>
 
-        <div className="flex items-center justify-between rounded-xl border border-indigo-200/60 bg-indigo-50/60 px-3 py-2 dark:border-indigo-400/20 dark:bg-indigo-400/10">
-          <span className="text-xs font-medium text-indigo-700 dark:text-indigo-300">
-            予定時間（自動計算）
-          </span>
-          <span className="text-sm font-semibold tabular-nums text-indigo-800 dark:text-indigo-200">
-            {formatMinutes(plannedMinutes)}
-          </span>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="task-target">目標の所要時間（任意）</Label>
+            <div className="relative">
+              <Input
+                id="task-target"
+                type="number"
+                min={0}
+                max={1440}
+                inputMode="numeric"
+                value={form.targetMinutes}
+                onChange={(event) =>
+                  update("targetMinutes", event.target.value)
+                }
+                placeholder="例：60"
+                className="pr-10"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+                分
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {[15, 30, 45, 60, 90, 120].map((minutes) => (
+                <button
+                  key={minutes}
+                  type="button"
+                  onClick={() => update("targetMinutes", String(minutes))}
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 text-[10px] font-medium transition",
+                    plannedMinutes === minutes
+                      ? "border-indigo-400 bg-indigo-50 text-indigo-700 dark:border-indigo-400/40 dark:bg-indigo-400/10 dark:text-indigo-300"
+                      : "border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800",
+                  )}
+                >
+                  {minutes}分
+                </button>
+              ))}
+              {form.targetMinutes ? (
+                <button
+                  type="button"
+                  onClick={() => update("targetMinutes", "")}
+                  className="rounded-full px-1.5 py-0.5 text-[10px] font-medium text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                >
+                  クリア
+                </button>
+              ) : null}
+            </div>
+            <FieldError>{errors.targetMinutes}</FieldError>
+          </div>
+          <div>
+            <Label>スケジュールの目安</Label>
+            <div className="rounded-xl border border-indigo-200/60 bg-indigo-50/60 p-3 dark:border-indigo-400/20 dark:bg-indigo-400/10">
+              {form.startTime ? (
+                <>
+                  <p className="text-sm font-semibold tabular-nums text-indigo-800 dark:text-indigo-200">
+                    {form.startTime}
+                    {estimatedEnd ? ` 〜 ${estimatedEnd}` : " 開始"}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-indigo-700/80 dark:text-indigo-300/80">
+                    {plannedMinutes > 0
+                      ? `目標 ${formatMinutes(plannedMinutes)}`
+                      : "目標時間は未設定でも登録できます"}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    時間未設定
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                    開始時刻を決めずにタスクだけ登録できます。取り掛かる時に開始ボタンを押してください。
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
         </div>
 
         <DurationPrediction
@@ -460,8 +545,9 @@ function TaskDialogContent({
               ? null
               : safeParseInt(form.targetQuestions)
           }
-          startTime={form.startTime}
-          onApply={(endTime) => update("endTime", endTime)}
+          onApply={(minutes) =>
+            update("targetMinutes", String(minutes))
+          }
         />
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -623,11 +709,16 @@ function TaskDialogContent({
               </button>
             </div>
 
-            <StudyTimer
+            <TaskFocusControl
               key={task!.id}
               taskId={task!.id}
-              initialMinutes={actualMinutes}
-              onApply={(total) => update("actualMinutes", String(total))}
+              inProgressSince={task!.in_progress_since}
+              isCompleted={form.isCompleted}
+              variant="panel"
+              targetMinutes={plannedMinutes}
+              onStopped={(total) =>
+                update("actualMinutes", String(total))
+              }
             />
           </div>
         ) : null}

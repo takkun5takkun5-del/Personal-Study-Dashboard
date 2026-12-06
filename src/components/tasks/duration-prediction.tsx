@@ -26,15 +26,13 @@ export function DurationPrediction({
   title,
   targetPages,
   targetQuestions,
-  startTime,
   onApply,
 }: {
   subject: Subject;
   title: string;
   targetPages: number | null;
   targetQuestions: number | null;
-  startTime: string;
-  onApply: (endTime: string) => void;
+  onApply: (minutes: number) => void;
 }) {
   const [result, setResult] = useState<DurationPrediction | null>(null);
   const [loading, setLoading] = useState(false);
@@ -68,11 +66,7 @@ export function DurationPrediction({
   }
 
   function applyMinutes(minutes: number) {
-    const [hours, mins] = startTime.split(":").map(Number);
-    const total = Math.min(23 * 60 + 59, hours * 60 + mins + minutes);
-    onApply(
-      `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`,
-    );
+    onApply(Math.max(1, Math.min(1440, Math.round(minutes))));
   }
 
   return (
@@ -118,7 +112,7 @@ export function DurationPrediction({
               onClick={() => applyMinutes(result.minutes)}
             >
               <Check className="size-3.5" />
-              予定時間に反映（{formatMinutes(result.minutes)}）
+              目標時間に反映（{formatMinutes(result.minutes)}）
             </Button>
           </div>
         ) : (

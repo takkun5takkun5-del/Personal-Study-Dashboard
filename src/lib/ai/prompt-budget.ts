@@ -72,8 +72,8 @@ export function compactTask(task: ContextTask): CompactTask {
     title: task.title,
     subject: task.subject,
     date: task.date,
-    start: jstTimeOfIso(task.start),
-    end: jstTimeOfIso(task.end),
+    start: task.hasStartTime ? jstTimeOfIso(task.start) : "時間未設定",
+    end: task.hasStartTime ? jstTimeOfIso(task.end) : "",
     minutes: task.plannedMinutes,
     done: task.completed,
   };

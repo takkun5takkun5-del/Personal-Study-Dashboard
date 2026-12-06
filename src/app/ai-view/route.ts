@@ -257,8 +257,9 @@ function buildPayload(args: {
 
   const aiTasks: AiTask[] = tasks.map((task) => ({
     date: jstDateOf(task.start_at),
-    start: jstTimeOf(task.start_at),
-    end: jstTimeOf(task.end_at),
+    start:
+      task.has_start_time === false ? "時間未設定" : jstTimeOf(task.start_at),
+    end: task.has_start_time === false ? "" : jstTimeOf(task.end_at),
     title: task.title,
     subject: task.subject,
     type: task.task_type,

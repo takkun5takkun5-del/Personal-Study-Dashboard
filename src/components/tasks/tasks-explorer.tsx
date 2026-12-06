@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { NewTaskButton } from "@/components/tasks/new-task-button";
 import { TaskCompletionToggle } from "@/components/tasks/task-completion-toggle";
 import { TaskDialog } from "@/components/tasks/task-dialog";
+import { TaskFocusControl } from "@/components/tasks/task-focus-control";
 import {
   PriorityBadge,
   SubjectBadge,
@@ -28,6 +29,11 @@ import {
   type StudyTask,
 } from "@/lib/types";
 import { cn, formatDiff, formatMinutes } from "@/lib/utils";
+import {
+  taskStartTimeLabel,
+  taskTargetLabel,
+  taskTimeRangeLabel,
+} from "@/lib/task-display";
 
 type StatusFilter = "all" | "completed" | "incomplete";
 type SortOrder = "asc" | "desc";
@@ -270,12 +276,15 @@ export function TasksExplorer({ tasks }: { tasks: StudyTask[] }) {
                           task.is_completed && "bg-slate-50/70 dark:bg-slate-900/30",
                         )}
                       >
-                        <div className="hidden w-12 shrink-0 pt-0.5 text-right sm:block">
+                        <div className="hidden w-14 shrink-0 pt-0.5 text-right sm:block">
                           <p className="text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-                            {jstTimeOf(task.start_at)}
+                            {taskStartTimeLabel(task)}
                           </p>
                           <p className="text-[10px] tabular-nums text-slate-400">
-                            {jstTimeOf(task.end_at)}
+                            {task.has_start_time !== false &&
+                            task.planned_minutes > 0
+                              ? jstTimeOf(task.end_at)
+                              : ""}
                           </p>
                         </div>
                         <TaskCompletionToggle
@@ -302,7 +311,7 @@ export function TasksExplorer({ tasks }: { tasks: StudyTask[] }) {
                             <SubjectBadge subject={task.subject} />
                             <PriorityBadge priority={task.priority} />
                             <span className="text-[10px] text-slate-400 sm:hidden">
-                              {jstTimeOf(task.start_at)}–{jstTimeOf(task.end_at)}
+                              {taskTimeRangeLabel(task)}
                             </span>
                           </div>
                           {task.memo ? (
@@ -311,25 +320,34 @@ export function TasksExplorer({ tasks }: { tasks: StudyTask[] }) {
                             </p>
                           ) : null}
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-500 dark:text-slate-400 sm:hidden">
-                            <span>予定 {formatMinutes(task.planned_minutes)}</span>
+                            <span>目標 {taskTargetLabel(task.planned_minutes)}</span>
                             <span>実績 {formatMinutes(task.actual_minutes)}</span>
                             <span
                               className={cn(
                                 "font-medium tabular-nums",
-                                diff > 0
+                                task.planned_minutes > 0 && diff > 0
                                   ? "text-rose-600 dark:text-rose-400"
-                                  : diff < 0
+                                  : task.planned_minutes > 0 && diff < 0
                                     ? "text-emerald-600 dark:text-emerald-400"
                                     : "",
                               )}
                             >
-                              {formatDiff(diff)}
+                              {task.planned_minutes > 0
+                                ? formatDiff(diff)
+                                : "—"}
                             </span>
                           </div>
                         </div>
+                        <TaskFocusControl
+                          taskId={task.id}
+                          inProgressSince={task.in_progress_since}
+                          isCompleted={task.is_completed}
+                          targetMinutes={task.planned_minutes}
+                          className="mt-0.5"
+                        />
                         <div className="hidden shrink-0 text-right sm:block">
                           <p className="text-[10px] text-slate-400">
-                            予定 {formatMinutes(task.planned_minutes)}
+                            目標 {taskTargetLabel(task.planned_minutes)}
                           </p>
                           <p className="text-[10px] text-slate-400">
                             実績 {formatMinutes(task.actual_minutes)}
@@ -337,14 +355,16 @@ export function TasksExplorer({ tasks }: { tasks: StudyTask[] }) {
                           <p
                             className={cn(
                               "mt-0.5 text-[11px] font-semibold tabular-nums",
-                              diff > 0
+                              task.planned_minutes > 0 && diff > 0
                                 ? "text-rose-600 dark:text-rose-400"
-                                : diff < 0
+                                : task.planned_minutes > 0 && diff < 0
                                   ? "text-emerald-600 dark:text-emerald-400"
                                   : "text-slate-500",
                             )}
                           >
-                            {formatDiff(diff)}
+                            {task.planned_minutes > 0
+                              ? formatDiff(diff)
+                              : "—"}
                           </p>
                         </div>
                       </div>

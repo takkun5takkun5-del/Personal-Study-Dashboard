@@ -41,6 +41,7 @@ test("compactTask: 必要な情報だけ残す", () => {
     date: "2026-12-06",
     start: "2026-12-06T10:00:00.000Z",
     end: "2026-12-06T11:00:00.000Z",
+    hasStartTime: true,
     plannedMinutes: 60,
     actualMinutes: 0,
     completed: false,

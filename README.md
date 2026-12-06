@@ -33,13 +33,18 @@
 
 ### タスク
 - 作成・編集・削除
-- タイトル、科目、日付、開始/終了時刻、優先度、種類
+- タイトル、科目、日付、優先度、種類
+- **取り掛かり時間は任意**（未入力でもタスクを作成可能）
+- **目標の所要時間も任意**（15/30/45/60/90/120分のクイック入力付き）
 - 目標ページ数・問題数、メモ
 - 完了 / 未完了のワンクリック切替
 - 実績時間の手動入力
-- 学習タイマー（開始・一時停止・再開・リセット・実績へ反映）
-  - 画面を閉じても `localStorage` で計測状態を保持
-- 予定時間は開始・終了時刻から自動計算
+- **取り掛かりストップウォッチ**
+  - タスク詳細と一覧から開始 / 終了
+  - 取り掛かり中は一覧・ダッシュボード・日別表示にライブタイマーを表示
+  - 計測状態はサーバーに保存され、画面を閉じても継続
+  - 終了時に経過時間を実績へ自動加算
+- 目標時間が未設定でも「時間未設定」として一覧・カレンダーに表示
 - 予定と実績の差分を自動表示
 
 ### 日次振り返り
@@ -188,7 +193,8 @@ npm install
 2. SQL Editor を開く
 3. [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) の内容を貼り付けて実行
 4. 続けて [`supabase/migrations/0002_ai_partner.sql`](supabase/migrations/0002_ai_partner.sql) を実行
-5. テーブル・インデックス・トリガー・RLSポリシーが作成されます
+5. 続けて [`supabase/migrations/0003_task_focus.sql`](supabase/migrations/0003_task_focus.sql) を実行
+6. テーブル・インデックス・トリガー・RLSポリシーが作成されます
 
 作成されるテーブル:
 
@@ -208,7 +214,9 @@ npm install
 
 すべてのテーブルで RLS が有効です。`user_id = auth.uid()` の行だけを読み書きできます。
 
-> すでに `0001_init.sql` を適用済みの場合は、`0002_ai_partner.sql` だけを実行してください。何度実行しても安全なように `if not exists` / `drop policy if exists` を使っています。
+> すでに `0001_init.sql` / `0002_ai_partner.sql` を適用済みの場合は、`0003_task_focus.sql` だけを追加で実行してください。何度実行しても安全なように `if not exists` / `drop policy if exists` を使っています。
+>
+> `0003_task_focus.sql` は、取り掛かり時間を任意にするための `has_start_time` と、ストップウォッチの計測状態を保存する `in_progress_since` を追加します。
 
 ### 4. 環境変数
 
@@ -459,7 +467,8 @@ public/
 supabase/
 └── migrations/
     ├── 0001_init.sql
-    └── 0002_ai_partner.sql
+    ├── 0002_ai_partner.sql
+    └── 0003_task_focus.sql
 ```
 
 ---
@@ -503,7 +512,9 @@ Supabase の **Authentication → URL Configuration** に以下を追加して�
 ## 設計メモ
 
 - **タイムゾーン**: 保存は `timestamptz`（UTC）、表示・集計は `Asia/Tokyo`
-- **予定時間**: 開始・終了時刻から自動計算。繰り越し時は任意の分数を指定可能
+- **目標時間**: 任意の所要時間として保存（`planned_minutes`、0は未設定）。繰り越し時は任意の分数を指定可能
+- **開始時刻**: 任意。未設定のタスクは `start_at` をその日の00:00に固定し、`has_start_time=false` で区別
+- **取り掛かり計測**: `in_progress_since` に開始時刻を保存し、停止時に経過分を `actual_minutes` へ加算
 - **繰り越し**: 新しい予定を作成し、`carried_over_from` / `carried_over_to` で相互リンク。元の予定と振り返りは保持
 - **RLS**: 全テーブルで `user_id = auth.uid()`。AIエンドポイントのみ Secret key で参照
 - **Supabase APIキー**: 新形式の Publishable key（ブラウザ）+ Secret key（サーバーのみ）を使用
@@ -520,8 +531,9 @@ Supabase の **Authentication → URL Configuration** に以下を追加して�
 
 ## 既知の制約
 
-- 学習タイマーはブラウザの `localStorage` に依存します。別端末・別ブラウザとは同期されません
-- 繰り越し先の日付は1日単位です（時刻は元の予定を引き継ぎます）
+- 取り掛かりストップウォッチの開始時刻はサーバーに保存されます。同じアカウントなら別端末・別ブラウザでも計測状態を引き継げます
+- 開始時刻を設定しないタスクは、日付単位で一覧・カレンダーに表示されます（時刻は「時間未設定」）
+- 繰り越し先の日付は1日単位です（開始時刻を設定しているタスクは元の時刻を引き継ぎます）
 - カレンダーのドラッグ＆ドロップはモバイルのタッチ操作には対応していません
 - **Vercel HobbyのCronは1日1回まで**です。日次レポートは21:00 JSTに固定され、通知の高頻度配信にはProまたは外部スケジューラが必要です
 - **Web PushはHTTPS（またはlocalhost）が必要**です。iPhone / iPadはSafariで「ホーム画面に追加」したPWAでのみ受信できます

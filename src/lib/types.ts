@@ -37,6 +37,10 @@ export type StudyTask = {
   target_questions: number | null;
   carried_over_from: string | null;
   carried_over_to: string | null;
+  /** false のとき start_at / end_at は日付アンカーで、開始時刻は未設定。 */
+  has_start_time: boolean;
+  /** 取り掛かり中の開始時刻。停止時に null に戻る。 */
+  in_progress_since: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -71,8 +75,10 @@ export type TaskInput = {
   title: string;
   subject: Subject;
   date: string;
-  startTime: string;
-  endTime: string;
+  /** 取り掛かり時刻（任意）。null なら時刻未設定。 */
+  startTime: string | null;
+  /** 目標の所要時間（任意）。0 または null なら未設定。 */
+  targetMinutes: number | null;
   priority: Priority;
   taskType: TaskType;
   targetPages: number | null;
@@ -96,5 +102,11 @@ export type ReviewInput = {
 };
 
 export type ActionResult =
-  | { ok: true; message?: string; taskId?: string }
+  | {
+      ok: true;
+      message?: string;
+      taskId?: string;
+      actualMinutes?: number;
+      inProgressSince?: string | null;
+    }
   | { ok: false; error: string };
