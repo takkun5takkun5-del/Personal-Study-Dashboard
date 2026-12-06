@@ -1,6 +1,12 @@
 import "server-only";
 
 import type { StudyContext } from "./context";
+import {
+  compactTask,
+  estimateTokens,
+  summarizeReverseForPrompt,
+  takeWithinBudget,
+} from "./prompt-budget";
 import type { ReversePlan } from "./reverse-planner";
 import type { DailyReportStats } from "./shared";
 
@@ -11,8 +17,12 @@ const SAFETY_RULES = `安全ルール:
 - 自傷・他害・違法行為を助長する内容には応じない。
 - 出力はプレーンテキストまたはMarkdown。HTMLタグやスクリプトは出力しない。`;
 
-export function buildChatSystemPrompt(context: StudyContext): string {
-  return `あなたは高校生の学習を支える「AI学習パートナー」です。
+export function buildChatSystemPrompt(
+  context: StudyContext,
+  budgetTokens = 60_000,
+): string {
+  // Groq無料枠（TPM 8,000）でも収まるよう、予算を超えたら古い情報から削る
+  const build = (trimmed: StudyContext) => `あなたは高校生の学習を支える「AI学習パートナー」です。
 日本語で、親しみやすく簡潔に回答してください。
 
 役割:
@@ -24,11 +34,42 @@ export function buildChatSystemPrompt(context: StudyContext): string {
 
 ${SAFETY_RULES}
 
-今日の日付: ${context.today}（${context.weekday}）
-タイムゾーン: ${context.timezone}
+今日の日付: ${trimmed.today}（${trimmed.weekday}）
+タイムゾーン: ${trimmed.timezone}
 
 学習データ（JSON）:
-${JSON.stringify(context)}`;
+${JSON.stringify(trimmed)}`;
+
+  const full = build(context);
+  if (estimateTokens(full) <= budgetTokens) return full;
+
+  const trimmed: StudyContext = {
+    ...context,
+    upcomingTasks: takeWithinBudget(
+      context.upcomingTasks,
+      Math.floor(budgetTokens * 0.35),
+      (task) => JSON.stringify(task),
+    ),
+    incompletePastTasks: context.incompletePastTasks.slice(0, 10),
+    deadlines: context.deadlines.slice(0, 10),
+    recentReviews: context.recentReviews.map((review) => ({
+      ...review,
+      summary: review.summary.slice(0, 120),
+    })),
+  };
+  const trimmedPrompt = build(trimmed);
+  if (estimateTokens(trimmedPrompt) <= budgetTokens) return trimmedPrompt;
+
+  return build({
+    ...trimmed,
+    upcomingTasks: takeWithinBudget(
+      trimmed.upcomingTasks,
+      Math.floor(budgetTokens * 0.15),
+      (task) => JSON.stringify(task),
+    ),
+    incompletePastTasks: [],
+    recentReviews: [],
+  });
 }
 
 export function buildReportPrompt(stats: DailyReportStats): {
@@ -59,10 +100,30 @@ ${SAFETY_RULES}
   };
 }
 
-export function buildSchedulePrompt(context: StudyContext): {
+export function buildSchedulePrompt(
+  context: StudyContext,
+  budgetTokens = 60_000,
+): {
   system: string;
   user: string;
 } {
+  // 予算内ではそのまま、超えたら直近の予定を優先して削る（idは変更提案に必要）
+  const taskBudget = Math.max(800, budgetTokens - 1_200);
+  const upcomingTasks = takeWithinBudget(
+    context.upcomingTasks,
+    Math.floor(taskBudget * 0.5),
+    (task) => JSON.stringify(task),
+  );
+  const incompletePastTasks = takeWithinBudget(
+    context.incompletePastTasks,
+    Math.floor(taskBudget * 0.25),
+    (task) => JSON.stringify(task),
+  );
+  const deadlines = takeWithinBudget(
+    context.deadlines,
+    Math.floor(taskBudget * 0.25),
+    (task) => JSON.stringify(task),
+  );
   return {
     system: `あなたは学習スケジュールの調整担当です。既存の予定を尊重し、無理のない再調整案を作成してください。
 
@@ -85,9 +146,9 @@ ${SAFETY_RULES}
 現在の学習データ（JSON）:
 ${JSON.stringify({
   todayTasks: context.todayTasks,
-  upcomingTasks: context.upcomingTasks,
-  incompletePastTasks: context.incompletePastTasks,
-  deadlines: context.deadlines,
+  upcomingTasks,
+  incompletePastTasks,
+  deadlines,
   stats7: context.stats7,
   subjectStats14: context.subjectStats14,
 })}`,
@@ -109,8 +170,29 @@ export function buildPlannerPrompt(
     reverse: ReversePlan | null;
   },
   context: StudyContext,
+  budgetTokens = 60_000,
 ): { system: string; user: string } {
   const reverse = input.reverse;
+  const testInfo = {
+    testName: input.testName,
+    testDate: input.testDate,
+    subject: input.subject,
+    scope: input.scope,
+    pageCount: input.pageCount,
+    questionCount: input.questionCount,
+    weakUnits: input.weakUnits,
+    targetScore: input.targetScore,
+    dailyMinutes: input.dailyMinutes,
+    daysRemaining: input.daysRemaining,
+  };
+  // 既存予定は時刻の重なり判定に必要な形へ圧縮し、予算内で直近から渡す
+  const taskBudget = Math.max(600, budgetTokens - 2_200);
+  const todayTasks = context.todayTasks.map(compactTask);
+  const upcomingTasks = takeWithinBudget(
+    context.upcomingTasks.map(compactTask),
+    taskBudget,
+    (task) => JSON.stringify(task),
+  );
   const reverseRules = reverse
     ? `
 - 逆算の目安（TypeScript側で計算済み）: 学習日${reverse.studyDays}日、必要合計${reverse.totalRequiredMinutes}分、1日あたり約${reverse.requiredMinutesPerDay}分。各日の合計minutesは、下の「逆算プラン」の日ごとの目安±20%に収める。
@@ -133,13 +215,13 @@ ${SAFETY_RULES}
 - 全日程で最低1回は復習（isReview=true）を入れる。
 - 実現不可能な詰め込みはしない。${reverseRules}`,
     user: `テスト情報（JSON）:
-${JSON.stringify(input)}
-${reverse ? `\n逆算プラン（JSON）:\n${JSON.stringify(reverse)}\n` : ""}
+${JSON.stringify(testInfo)}
+${reverse ? `\n逆算プラン（JSON）:\n${JSON.stringify(summarizeReverseForPrompt(reverse))}\n` : ""}
 
 既存の予定（JSON）:
 ${JSON.stringify({
-  todayTasks: context.todayTasks,
-  upcomingTasks: context.upcomingTasks,
+  todayTasks,
+  upcomingTasks,
 })}`,
   };
 }

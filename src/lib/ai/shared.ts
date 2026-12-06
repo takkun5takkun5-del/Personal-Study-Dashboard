@@ -24,8 +24,8 @@ export const AI_PROVIDERS: Record<
 > = {
   groq: {
     label: "Groq",
-    description: "高速なLlama系モデル。無料枠あり。",
-    defaultModel: "llama-3.3-70b-versatile",
+    description: "高速なGPT-OSS系モデル。無料枠は1分あたり8,000トークンと小さめ。",
+    defaultModel: "openai/gpt-oss-120b",
     keyEnv: "GROQ_API_KEY",
     modelEnv: "GROQ_MODEL",
     docsUrl: "https://console.groq.com/keys",
@@ -33,7 +33,7 @@ export const AI_PROVIDERS: Record<
   gemini: {
     label: "Google Gemini",
     description: "GoogleのGemini。無料枠あり。",
-    defaultModel: "gemini-2.5-flash",
+    defaultModel: "gemini-3.5-flash-lite",
     keyEnv: "GEMINI_API_KEY",
     modelEnv: "GEMINI_MODEL",
     docsUrl: "https://aistudio.google.com/apikey",
@@ -43,6 +43,7 @@ export const AI_PROVIDERS: Record<
 export type AiErrorCode =
   | "missing_key"
   | "rate_limit"
+  | "app_rate_limit"
   | "timeout"
   | "network"
   | "bad_response"
@@ -66,7 +67,12 @@ export function friendlyAiError(error: unknown): string {
       case "missing_key":
         return "AIプロバイダーのAPIキーが未設定です。設定画面の案内に従って環境変数を登録してください。";
       case "rate_limit":
-        return "AIの無料枠またはリクエスト上限に達しました。しばらく待ってから再度お試しください。";
+        // プロバイダーの詳細（TPM/RPDなど）を含むメッセージをそのまま出す
+        return error.status === 429
+          ? error.message
+          : "AIの無料枠またはリクエスト上限に達しました。しばらく待ってから再度お試しください。";
+      case "app_rate_limit":
+        return error.message;
       case "timeout":
         return "AIの応答がタイムアウトしました。通信状況を確認して、もう一度お試しください。";
       case "network":
