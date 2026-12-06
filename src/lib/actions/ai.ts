@@ -12,9 +12,13 @@ import {
   saveAiSettings,
 } from "@/lib/data/ai";
 import { buildStudyContext } from "@/lib/ai/context";
+import {
+  estimateTokens,
+  inputBudgetForProvider,
+} from "@/lib/ai/prompt-budget";
 import { buildChatSystemPrompt } from "@/lib/ai/prompts";
 import { modelOverrideFor, resolveProvider } from "@/lib/ai/provider";
-import { enforceAiRateLimit } from "@/lib/ai/rate-limit";
+import { enforceAiRateLimit, recordAiRequest } from "@/lib/ai/rate-limit";
 import {
   AiError,
   friendlyAiError,
@@ -153,20 +157,38 @@ export async function sendChatMessageAction(input: {
     return { ok: false, error: "メッセージの保存に失敗しました。" };
   }
 
+  // Groq無料枠（TPM 8,000）でも収まるよう、システムと履歴を予算内に収める
+  const inputBudget = inputBudgetForProvider(provider.id, 1400);
+  const system = buildChatSystemPrompt(
+    context,
+    Math.floor(inputBudget * 0.7),
+  );
+  const historyBudget = Math.max(
+    400,
+    inputBudget - estimateTokens(system) - estimateTokens(parsedContent.data),
+  );
+  const trimmedHistory: { role: "user" | "assistant"; content: string }[] = [];
+  let historyUsed = 0;
+  for (const message of [...history.slice(-16)].reverse()) {
+    const content = message.content.slice(0, 1500);
+    const cost = estimateTokens(content) + 8;
+    if (trimmedHistory.length >= 2 && historyUsed + cost > historyBudget) break;
+    trimmedHistory.unshift({ role: message.role, content });
+    historyUsed += cost;
+  }
+
   try {
     const result = await provider.generate({
-      system: buildChatSystemPrompt(context),
+      system,
       messages: [
-        ...history.slice(-16).map((message) => ({
-          role: message.role,
-          content: message.content,
-        })),
+        ...trimmedHistory,
         { role: "user" as const, content: parsedContent.data },
       ],
       temperature: 0.5,
       maxTokens: 1400,
       model: modelOverrideFor(provider.id, settings.provider, settings.model),
     });
+    await recordAiRequest(supabase, user.id, "chat");
 
     const { data: savedAssistant, error: assistantError } = await supabase
       .from("ai_messages")
@@ -257,6 +279,7 @@ export async function testAiConnectionAction(): Promise<AiActionResult> {
       timeoutMs: 15_000,
       model: modelOverrideFor(provider.id, settings.provider, settings.model),
     });
+    await recordAiRequest(supabase, user.id, "test");
     return {
       ok: true,
       message: `${provider.label}（${result.model}）に接続できました。`,
@@ -295,6 +318,9 @@ export async function generateReportAction(
     if (!result.ok) {
       return { ok: false, error: result.error ?? "レポート生成に失敗しました。" };
     }
+    if (!result.skipped) {
+      await recordAiRequest(supabase, user.id, "report");
+    }
 
     revalidateAiPaths();
     return {
@@ -325,6 +351,7 @@ export async function generateScheduleProposalAction(): Promise<AiActionResult> 
     if (!result.ok) {
       return { ok: false, error: result.error ?? "調整案の作成に失敗しました。" };
     }
+    await recordAiRequest(supabase, user.id, "schedule");
     revalidateAiPaths();
     return { ok: true, message: "スケジュール調整案を作成しました" };
   } catch (error) {
@@ -388,6 +415,7 @@ export async function generateTestPlanAction(
     if (!result.ok) {
       return { ok: false, error: result.error ?? "計画の作成に失敗しました。" };
     }
+    await recordAiRequest(supabase, user.id, "planner");
     revalidateAiPaths();
     return { ok: true, message: "テスト逆算プランを作成しました" };
   } catch (error) {

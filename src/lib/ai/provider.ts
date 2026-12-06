@@ -1,6 +1,10 @@
 import "server-only";
 
 import {
+  parseProviderErrorBody,
+  providerErrorMessage,
+} from "./provider-errors";
+import {
   AI_PROVIDERS,
   AI_PROVIDER_IDS,
   AiError,
@@ -90,26 +94,26 @@ async function safeFetch(
   }
 }
 
-async function readErrorStatus(response: Response): Promise<never> {
-  if (response.status === 429) {
-    throw new AiError(
-      "rate_limit",
-      "AIプロバイダーのレート制限に達しました。",
-      429,
-    );
-  }
-  if (response.status === 401 || response.status === 403) {
-    throw new AiError(
-      "server",
-      "AIプロバイダーの認証に失敗しました。APIキーを確認してください。",
-      response.status,
-    );
-  }
-  throw new AiError(
-    "server",
-    `AIプロバイダーがエラーを返しました (${response.status})。`,
+async function readErrorStatus(
+  response: Response,
+  providerId: AiProviderId,
+): Promise<never> {
+  const bodyText = await response.text().catch(() => "");
+  const detail = parseProviderErrorBody(bodyText);
+  const label = AI_PROVIDERS[providerId].label;
+  // 原因切り分け用に、ステータスとプロバイダーの詳細だけを残す（キーは含めない）
+  console.error(
+    "[ai-provider]",
+    providerId,
     response.status,
+    detail.code ?? "-",
+    detail.message,
   );
+  const message = providerErrorMessage(label, response.status, detail);
+  if (response.status === 429) {
+    throw new AiError("rate_limit", message, 429);
+  }
+  throw new AiError("server", message, response.status);
 }
 
 const groqProvider: AiProvider = {
@@ -139,13 +143,17 @@ const groqProvider: AiProvider = {
           ],
           temperature: input.temperature ?? 0.4,
           max_tokens: input.maxTokens ?? 1200,
+          // GPT-OSSは推論トークンが出力枠を圧迫するため、JSON生成では推論を軽くする
+          ...(model.startsWith("openai/gpt-oss")
+            ? { reasoning_effort: input.json ? "low" : "medium" }
+            : {}),
           ...(input.json ? { response_format: { type: "json_object" } } : {}),
         }),
       },
       input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     );
 
-    if (!response.ok) await readErrorStatus(response);
+    if (!response.ok) await readErrorStatus(response, "groq");
 
     let data: unknown;
     try {
@@ -154,13 +162,23 @@ const groqProvider: AiProvider = {
       throw new AiError("bad_response", "AIの応答を解析できませんでした。");
     }
 
-    const text = (
+    const choice = (
       data as {
-        choices?: { message?: { content?: unknown } }[];
+        choices?: {
+          message?: { content?: unknown };
+          finish_reason?: unknown;
+        }[];
       }
-    ).choices?.[0]?.message?.content;
+    ).choices?.[0];
+    const text = choice?.message?.content;
 
     if (typeof text !== "string" || text.trim() === "") {
+      if (choice?.finish_reason === "length") {
+        throw new AiError(
+          "bad_response",
+          "AIの出力上限に達しました。範囲を絞るか、もう一度お試しください。",
+        );
+      }
       throw new AiError("bad_response", "AIの応答が空でした。");
     }
 
@@ -202,7 +220,7 @@ const geminiProvider: AiProvider = {
       input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     );
 
-    if (!response.ok) await readErrorStatus(response);
+    if (!response.ok) await readErrorStatus(response, "gemini");
 
     let data: unknown;
     try {

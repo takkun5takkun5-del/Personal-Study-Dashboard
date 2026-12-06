@@ -15,6 +15,7 @@ import {
   type StudyContext,
 } from "./context";
 import { parseAiJson } from "./json";
+import { inputBudgetForProvider } from "./prompt-budget";
 import { buildSchedulePrompt } from "./prompts";
 import { modelOverrideFor, resolveProvider } from "./provider";
 import {
@@ -239,7 +240,10 @@ export async function generateScheduleProposalFor(options: {
   }
 
   const context = await buildStudyContext(options.supabase, options.userId);
-  const prompt = buildSchedulePrompt(context);
+  const prompt = buildSchedulePrompt(
+    context,
+    inputBudgetForProvider(provider.id, 1800),
+  );
   const result = await provider.generate({
     system: prompt.system,
     messages: [{ role: "user", content: prompt.user }],

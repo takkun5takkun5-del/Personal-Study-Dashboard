@@ -15,6 +15,7 @@ import {
   type StudyContext,
 } from "./context";
 import { parseAiJson } from "./json";
+import { inputBudgetForProvider } from "./prompt-budget";
 import { buildPlannerPrompt } from "./prompts";
 import { modelOverrideFor, resolveProvider } from "./provider";
 import {
@@ -291,6 +292,7 @@ export async function generateTestPlanFor(options: {
       reverse,
     },
     context,
+    inputBudgetForProvider(provider.id, 2400),
   );
 
   const result = await provider.generate({

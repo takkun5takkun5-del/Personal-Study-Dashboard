@@ -20,9 +20,39 @@ const LIMITS: Record<AiRequestKind, { perHour: number; perDay: number }> = {
   test: { perHour: 10, perDay: 30 },
 };
 
+const KIND_LABELS: Record<AiRequestKind, string> = {
+  chat: "AIチャット",
+  report: "AIレポート",
+  schedule: "スケジュール調整",
+  planner: "テスト逆算プランナー",
+  predict: "学習時間の予測",
+  test: "接続テスト",
+};
+
+async function oldestInWindow(
+  supabase: SupabaseClient,
+  userId: string,
+  kind: AiRequestKind,
+  sinceIso: string,
+): Promise<Date | null> {
+  const { data } = await supabase
+    .from("ai_request_log")
+    .select("created_at")
+    .eq("user_id", userId)
+    .eq("kind", kind)
+    .gte("created_at", sinceIso)
+    .order("created_at", { ascending: true })
+    .limit(1);
+  const createdAt = (data?.[0] as { created_at?: string } | undefined)
+    ?.created_at;
+  return createdAt ? new Date(createdAt) : null;
+}
+
 /**
- * Counts recent AI calls for this user and records the new request.
- * Uses the user-scoped client so RLS applies.
+ * アプリ側の利用上限をチェックする（記録はしない）。
+ * プロバイダーの無料枠（429）とは区別し、再試行できる目安を伝える。
+ * 成功したリクエストだけを recordAiRequest() で記録するため、
+ * プロバイダー側の失敗で上限を消費しない。
  */
 export async function enforceAiRateLimit(
   supabase: SupabaseClient,
@@ -30,8 +60,9 @@ export async function enforceAiRateLimit(
   kind: AiRequestKind,
 ): Promise<void> {
   const limit = LIMITS[kind];
-  const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const now = Date.now();
+  const hourAgo = new Date(now - 60 * 60 * 1000).toISOString();
+  const dayAgo = new Date(now - 24 * 60 * 60 * 1000).toISOString();
 
   const [hourResult, dayResult] = await Promise.all([
     supabase
@@ -54,21 +85,49 @@ export async function enforceAiRateLimit(
       "[enforceAiRateLimit]",
       hourResult.error?.code ?? dayResult.error?.code ?? "unknown",
     );
-  } else if (
-    (hourResult.count ?? 0) >= limit.perHour ||
-    (dayResult.count ?? 0) >= limit.perDay
-  ) {
-    throw new AiError(
-      "rate_limit",
-      "この機能の利用回数が上限に達しました。しばらく待ってください。",
-    );
+    return;
   }
 
+  const hourCount = hourResult.count ?? 0;
+  const dayCount = dayResult.count ?? 0;
+  if (hourCount < limit.perHour && dayCount < limit.perDay) return;
+
+  // 上限が空くまでの目安（窓内の最古の記録が窓から外れる時刻）
+  let resetMinutes = 60;
+  if (hourCount >= limit.perHour) {
+    const oldest = await oldestInWindow(supabase, userId, kind, hourAgo);
+    if (oldest) {
+      resetMinutes = Math.max(
+        1,
+        Math.ceil((oldest.getTime() + 60 * 60 * 1000 - now) / 60_000),
+      );
+    }
+  } else {
+    const oldest = await oldestInWindow(supabase, userId, kind, dayAgo);
+    if (oldest) {
+      resetMinutes = Math.max(
+        1,
+        Math.ceil((oldest.getTime() + 24 * 60 * 60 * 1000 - now) / 60_000),
+      );
+    }
+  }
+
+  throw new AiError(
+    "app_rate_limit",
+    `アプリ側の利用上限に達しました（${KIND_LABELS[kind]}は1時間に${limit.perHour}回・1日に${limit.perDay}回まで）。約${resetMinutes}分後に再試行できます。`,
+  );
+}
+
+/** 成功したAIリクエストを記録する（上限カウント用）。失敗時は呼ばない。 */
+export async function recordAiRequest(
+  supabase: SupabaseClient,
+  userId: string,
+  kind: AiRequestKind,
+): Promise<void> {
   const { error } = await supabase
     .from("ai_request_log")
     .insert({ user_id: userId, kind });
-
   if (error) {
-    console.error("[enforceAiRateLimit:insert]", error.code ?? "unknown");
+    console.error("[recordAiRequest]", error.code ?? "unknown");
   }
 }
