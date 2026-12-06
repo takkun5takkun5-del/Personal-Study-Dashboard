@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MarkdownText } from "@/components/ui/markdown-text";
 import { applyTestPlanAction } from "@/lib/actions/ai";
 import type { TestPlan, TestPlanItem } from "@/lib/ai/shared";
 import { formatDateJa, formatDateWithYearJa } from "@/lib/date";
@@ -111,9 +112,10 @@ export function TestPlanCard({ plan }: { plan: TestPlan }) {
             {formatDateWithYearJa(plan.test_date)} ・ 1日 {plan.daily_minutes}分まで
             {plan.target_score != null ? ` ・ 目標 ${plan.target_score}点` : ""}
           </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-            {plan.plan.summary}
-          </p>
+          <MarkdownText
+            text={plan.plan.summary}
+            className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300"
+          />
           {reverse ? (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <Badge variant={REVERSE_META[reverse.status].variant} className="text-[9px]">
@@ -209,9 +211,10 @@ export function TestPlanCard({ plan }: { plan: TestPlan }) {
                             </span>
                           </div>
                           {item.focus ? (
-                            <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
-                              {item.focus}
-                            </p>
+                            <MarkdownText
+                              text={item.focus}
+                              className="mt-0.5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400"
+                            />
                           ) : null}
                           {item.warning ? (
                             <p className="mt-1 flex items-start gap-1 text-[10px] leading-relaxed text-amber-700 dark:text-amber-300">

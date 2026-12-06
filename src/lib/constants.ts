@@ -106,6 +106,7 @@ export const TASK_TYPE_META: Record<
 
 export const NAV_ITEMS = [
   { href: "/dashboard", label: "ダッシュボード", icon: "dashboard" },
+  { href: "/focus", label: "集中タイマー", icon: "focus" },
   { href: "/ai-assistant", label: "AI学習パートナー", icon: "sparkles" },
   { href: "/calendar", label: "カレンダー", icon: "calendar" },
   { href: "/tasks", label: "タスク一覧", icon: "tasks" },

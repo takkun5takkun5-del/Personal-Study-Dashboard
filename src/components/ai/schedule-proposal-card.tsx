@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MarkdownText } from "@/components/ui/markdown-text";
 import { applyScheduleProposalAction } from "@/lib/actions/ai";
 import type { ScheduleChange, ScheduleProposal } from "@/lib/ai/shared";
 import { formatJst } from "@/lib/date";
@@ -85,9 +86,10 @@ export function ScheduleProposalCard({
             <CalendarClock className="size-4 text-indigo-500" />
             スケジュール調整案
           </CardTitle>
-          <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-            {proposal.summary}
-          </p>
+          <MarkdownText
+            text={proposal.summary}
+            className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300"
+          />
           <p className="mt-1 text-[9px] text-slate-400">
             {formatJst(proposal.created_at, "yyyy年M月d日 HH:mm")} ・{" "}
             {proposal.provider} / {proposal.model}

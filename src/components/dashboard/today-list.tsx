@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { TaskCompletionToggle } from "@/components/tasks/task-completion-toggle";
 import { TaskDialog } from "@/components/tasks/task-dialog";
 import { TaskFocusControl } from "@/components/tasks/task-focus-control";
+import { TaskProgressBar } from "@/components/tasks/task-progress";
 import { NewTaskButton } from "@/components/tasks/new-task-button";
 import {
   PriorityBadge,
@@ -57,7 +58,10 @@ export function DashboardTodayList({
               }}
               className={cn(
                 "group flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-2 py-2 transition hover:border-slate-200 hover:bg-slate-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:hover:border-slate-800 dark:hover:bg-slate-800/40",
-                task.is_completed && "opacity-70",
+                task.is_completed &&
+                  "border-emerald-100 bg-emerald-50/50 dark:border-emerald-400/10 dark:bg-emerald-400/5",
+                task.in_progress_since &&
+                  "border-emerald-200 bg-emerald-50/60 dark:border-emerald-400/20 dark:bg-emerald-400/5",
               )}
             >
               <span className="w-12 shrink-0 text-right text-[10px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
@@ -92,6 +96,7 @@ export function DashboardTodayList({
                     <PriorityBadge priority={task.priority} />
                   ) : null}
                 </div>
+                <TaskProgressBar task={task} className="mt-1.5 max-w-xs" />
               </div>
               <TaskFocusControl
                 taskId={task.id}

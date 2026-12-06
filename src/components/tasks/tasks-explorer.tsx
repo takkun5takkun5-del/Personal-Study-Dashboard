@@ -11,6 +11,7 @@ import { NewTaskButton } from "@/components/tasks/new-task-button";
 import { TaskCompletionToggle } from "@/components/tasks/task-completion-toggle";
 import { TaskDialog } from "@/components/tasks/task-dialog";
 import { TaskFocusControl } from "@/components/tasks/task-focus-control";
+import { TaskProgressBar } from "@/components/tasks/task-progress";
 import {
   PriorityBadge,
   SubjectBadge,
@@ -30,6 +31,7 @@ import {
 } from "@/lib/types";
 import { cn, formatDiff, formatMinutes } from "@/lib/utils";
 import {
+  summarizeTaskProgress,
   taskStartTimeLabel,
   taskTargetLabel,
   taskTimeRangeLabel,
@@ -239,7 +241,7 @@ export function TasksExplorer({ tasks }: { tasks: StudyTask[] }) {
       ) : (
         <div className="space-y-5">
           {grouped.map(([date, dayTasks]) => {
-            const completed = dayTasks.filter((task) => task.is_completed).length;
+            const dayProgress = summarizeTaskProgress(dayTasks);
             return (
               <div key={date}>
                 <div className="sticky top-14 z-10 -mx-1 mb-2 flex items-center justify-between gap-2 bg-[var(--background)]/95 px-1 py-1.5 backdrop-blur lg:top-0">
@@ -251,9 +253,30 @@ export function TasksExplorer({ tasks }: { tasks: StudyTask[] }) {
                       {relativeDateLabel(date)}
                     </span>
                   </div>
-                  <span className="text-[10px] tabular-nums text-slate-400">
-                    {completed}/{dayTasks.length} 完了
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="hidden h-1.5 w-24 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800 sm:block"
+                      role="progressbar"
+                      aria-valuenow={dayProgress.minutesPercent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={`この日の進度 ${dayProgress.minutesPercent}%`}
+                    >
+                      <div
+                        className={cn(
+                          "h-full rounded-full transition-all duration-500",
+                          dayProgress.completed === dayProgress.total
+                            ? "bg-emerald-500"
+                            : "bg-indigo-500",
+                        )}
+                        style={{ width: `${dayProgress.minutesPercent}%` }}
+                      />
+                    </div>
+                    <span className="text-[10px] tabular-nums text-slate-400">
+                      {dayProgress.completed}/{dayProgress.total} 完了（
+                      {dayProgress.minutesPercent}%）
+                    </span>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">
@@ -273,7 +296,10 @@ export function TasksExplorer({ tasks }: { tasks: StudyTask[] }) {
                         }}
                         className={cn(
                           "group flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200/80 bg-white p-3 transition hover:border-slate-300 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-slate-700",
-                          task.is_completed && "bg-slate-50/70 dark:bg-slate-900/30",
+                          task.is_completed &&
+                            "border-emerald-200/70 bg-emerald-50/40 dark:border-emerald-400/20 dark:bg-emerald-400/5",
+                          task.in_progress_since &&
+                            "border-emerald-300 ring-1 ring-emerald-200 dark:border-emerald-400/40 dark:ring-emerald-400/20",
                         )}
                       >
                         <div className="hidden w-14 shrink-0 pt-0.5 text-right sm:block">
@@ -306,6 +332,12 @@ export function TasksExplorer({ tasks }: { tasks: StudyTask[] }) {
                             {task.task_type !== "通常課題" ? (
                               <TaskTypeBadge taskType={task.task_type} />
                             ) : null}
+                            {task.in_progress_since ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+                                取り掛かり中
+                              </span>
+                            ) : null}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1">
                             <SubjectBadge subject={task.subject} />
@@ -319,6 +351,7 @@ export function TasksExplorer({ tasks }: { tasks: StudyTask[] }) {
                               {task.memo}
                             </p>
                           ) : null}
+                          <TaskProgressBar task={task} className="mt-2 max-w-md" />
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-500 dark:text-slate-400 sm:hidden">
                             <span>目標 {taskTargetLabel(task.planned_minutes)}</span>
                             <span>実績 {formatMinutes(task.actual_minutes)}</span>

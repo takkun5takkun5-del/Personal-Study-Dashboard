@@ -14,6 +14,7 @@ import {
   NotebookPen,
   Settings,
   Sparkles,
+  Timer,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import { Button } from "@/components/ui/button";
 
 const ICONS: Record<(typeof NAV_ITEMS)[number]["icon"], LucideIcon> = {
   dashboard: LayoutDashboard,
+  focus: Timer,
   sparkles: Sparkles,
   calendar: CalendarDays,
   tasks: ListChecks,
