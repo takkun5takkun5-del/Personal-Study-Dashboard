@@ -18,6 +18,12 @@ import { parseAiJson } from "./json";
 import { buildPlannerPrompt } from "./prompts";
 import { modelOverrideFor, resolveProvider } from "./provider";
 import {
+  estimateUnitMinutes,
+  planReverse,
+  type ReversePlan,
+  type UnitStream,
+} from "./reverse-planner";
+import {
   AiError,
   aiTestPlanResponseSchema,
   type AiTestPlanResponse,
@@ -62,6 +68,7 @@ function validateItems(
   input: PlannerInput,
   context: StudyContext,
   testDate: string,
+  reverse: ReversePlan | null = null,
 ): TestPlanContent {
   const today = todayJst();
   const lastStudyDay = addDaysToDateString(testDate, -1);
@@ -116,6 +123,13 @@ function validateItems(
 
     if (item.date < today || item.date > lastStudyDay) {
       return { ...base, warning: "テスト前日までの日付にしてください。" };
+    }
+    if (
+      reverse?.reviewDate &&
+      item.date === reverse.reviewDate &&
+      !item.isReview
+    ) {
+      return { ...base, warning: "テスト前日は復習専用です。" };
     }
     if (jstDateOf(endAt) !== item.date) {
       return {
@@ -194,6 +208,74 @@ export async function generateTestPlanFor(options: {
     // Keep the prompt bounded even when the test is months away.
     .slice(0, 200);
 
+  // 決定的な逆算計算: 実績から1単位時間を推定し、既存予定を差し引いて日割りする
+  const samplesSince = dateRangeIso(
+    addDaysToDateString(today, -120),
+    today,
+  ).startIso;
+  const { data: samples } = await options.supabase
+    .from("study_tasks")
+    .select("actual_minutes, target_pages, target_questions")
+    .eq("user_id", options.userId)
+    .eq("subject", options.input.subject)
+    .eq("is_completed", true)
+    .gt("actual_minutes", 0)
+    .gte("start_at", samplesSince)
+    .limit(300);
+
+  const existingByDate = new Map<string, number>();
+  for (const task of rangeTasks) {
+    const date = jstDateOf(task.start_at);
+    existingByDate.set(
+      date,
+      (existingByDate.get(date) ?? 0) + task.planned_minutes,
+    );
+  }
+  const availableMinutesByDate: Record<string, number> = {};
+  for (
+    let date = today;
+    date < options.input.testDate;
+    date = addDaysToDateString(date, 1)
+  ) {
+    availableMinutesByDate[date] = Math.max(
+      0,
+      options.input.dailyMinutes - (existingByDate.get(date) ?? 0),
+    );
+  }
+
+  const streams: UnitStream[] = [];
+  if (options.input.pageCount) {
+    streams.push({
+      kind: "page",
+      targetUnits: options.input.pageCount,
+      minutesPerUnit: estimateUnitMinutes(samples ?? [], "page")
+        .minutesPerUnit,
+    });
+  }
+  if (options.input.questionCount) {
+    streams.push({
+      kind: "question",
+      targetUnits: options.input.questionCount,
+      minutesPerUnit: estimateUnitMinutes(samples ?? [], "question")
+        .minutesPerUnit,
+    });
+  }
+
+  const reverse =
+    streams.length > 0
+      ? planReverse({
+          today,
+          testDate: options.input.testDate,
+          streams,
+          dailyMinutes: options.input.dailyMinutes,
+          availableMinutesByDate,
+        })
+      : null;
+
+  if (reverse?.status === "overdue") {
+    return { ok: false, error: reverse.message };
+  }
+
   const prompt = buildPlannerPrompt(
     {
       testName: options.input.testName,
@@ -206,6 +288,7 @@ export async function generateTestPlanFor(options: {
       targetScore: options.input.targetScore,
       dailyMinutes: options.input.dailyMinutes,
       daysRemaining,
+      reverse,
     },
     context,
   );
@@ -220,7 +303,17 @@ export async function generateTestPlanFor(options: {
   });
 
   const parsed = parseAiJson(aiTestPlanResponseSchema, result.text);
-  const plan = validateItems(parsed, options.input, context, options.input.testDate);
+  const validated = validateItems(
+    parsed,
+    options.input,
+    context,
+    options.input.testDate,
+    reverse,
+  );
+  const plan: TestPlanContent = {
+    ...validated,
+    reverse: reverse ?? undefined,
+  };
   const applicable = plan.items.filter((item) => !item.warning);
   if (applicable.length === 0) {
     return {

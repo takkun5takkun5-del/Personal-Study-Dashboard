@@ -13,6 +13,11 @@ import {
   Textarea,
 } from "@/components/ui/form";
 import { generateTestPlanAction } from "@/lib/actions/ai";
+import {
+  FALLBACK_MINUTES_PER_UNIT,
+  planReverse,
+  type UnitStream,
+} from "@/lib/ai/reverse-planner";
 import { SUBJECTS, type Subject } from "@/lib/types";
 import { addDaysToDateString, todayJst } from "@/lib/date";
 import { plannerInputSchema } from "@/lib/validation";
@@ -49,6 +54,38 @@ export function PlannerForm() {
   const [form, setForm] = useState<FormState>(initialState);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+
+  // 送信前の概算プレビュー（実績による1単位時間の調整はサーバー側で行う）
+  const preview = (() => {
+    const today = todayJst();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.testDate) || form.testDate <= today) {
+      return null;
+    }
+    const streams: UnitStream[] = [];
+    const pages = safeParseInt(form.pageCount);
+    const questions = safeParseInt(form.questionCount);
+    if (pages && pages > 0) {
+      streams.push({
+        kind: "page",
+        targetUnits: pages,
+        minutesPerUnit: FALLBACK_MINUTES_PER_UNIT.page,
+      });
+    }
+    if (questions && questions > 0) {
+      streams.push({
+        kind: "question",
+        targetUnits: questions,
+        minutesPerUnit: FALLBACK_MINUTES_PER_UNIT.question,
+      });
+    }
+    if (streams.length === 0) return null;
+    return planReverse({
+      today,
+      testDate: form.testDate,
+      streams,
+      dailyMinutes: safeParseInt(form.dailyMinutes) ?? 120,
+    });
+  })();
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -247,6 +284,31 @@ export function PlannerForm() {
         />
         <FieldError>{errors.weakUnits}</FieldError>
       </div>
+
+      {preview ? (
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-900/40">
+          <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+            逆算プレビュー:{" "}
+            {preview.status === "on_track"
+              ? "余裕あり"
+              : preview.status === "tight"
+                ? "ぎりぎり"
+                : preview.status === "overloaded"
+                  ? "時間不足"
+                  : preview.status === "done"
+                    ? "達成済み"
+                    : "期限切れ"}
+            （学習日{preview.studyDays}日・必要合計{preview.totalRequiredMinutes}分）
+          </p>
+          <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+            {preview.message}
+            {preview.reviewDate
+              ? ` ${preview.reviewDate} は復習日にします。`
+              : ""}{" "}
+            1ページ/1問あたりの時間は、生成時にあなたの実績から自動調整されます。
+          </p>
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-2 rounded-xl border border-indigo-200/60 bg-indigo-50/50 p-3 dark:border-indigo-400/20 dark:bg-indigo-400/10 sm:flex-row sm:items-center sm:justify-between">
         <p className="flex items-center gap-1.5 text-[10px] leading-relaxed text-indigo-700 dark:text-indigo-300">

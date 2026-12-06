@@ -29,6 +29,17 @@ const STATUS_META: Record<
   rejected: { label: "却下", variant: "default" },
 };
 
+const REVERSE_META: Record<
+  NonNullable<TestPlan["plan"]["reverse"]>["status"],
+  { label: string; variant: "success" | "warning" | "danger" | "indigo" | "default" }
+> = {
+  done: { label: "達成済み", variant: "success" },
+  on_track: { label: "余裕あり", variant: "success" },
+  tight: { label: "ぎりぎり", variant: "warning" },
+  overloaded: { label: "時間不足", variant: "danger" },
+  overdue: { label: "期限切れ", variant: "danger" },
+};
+
 export function TestPlanCard({ plan }: { plan: TestPlan }) {
   const router = useRouter();
   const applicable = useMemo(
@@ -52,6 +63,15 @@ export function TestPlanCard({ plan }: { plan: TestPlan }) {
     }
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
   }, [plan.plan.items]);
+
+  const reverse = plan.plan.reverse;
+  const reverseTargetByDate = useMemo(() => {
+    const map = new Map<string, { minutes: number; pages: number; questions: number }>();
+    for (const day of reverse?.days ?? []) {
+      map.set(day.date, day);
+    }
+    return map;
+  }, [reverse]);
 
   function toggle(index: number) {
     setSelected((previous) =>
@@ -94,6 +114,20 @@ export function TestPlanCard({ plan }: { plan: TestPlan }) {
           <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
             {plan.plan.summary}
           </p>
+          {reverse ? (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <Badge variant={REVERSE_META[reverse.status].variant} className="text-[9px]">
+                逆算: {REVERSE_META[reverse.status].label}
+              </Badge>
+              <span className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+                学習日{reverse.studyDays}日・必要合計{formatMinutes(reverse.totalRequiredMinutes)}
+                {reverse.reviewDate
+                  ? `・${formatDateJa(reverse.reviewDate)}は復習日`
+                  : ""}
+                。{reverse.message}
+              </span>
+            </div>
+          ) : null}
         </div>
         <Badge variant={status.variant} className="shrink-0">
           {status.label}
@@ -103,13 +137,22 @@ export function TestPlanCard({ plan }: { plan: TestPlan }) {
       <CardContent className="space-y-3">
         {grouped.map(([date, items]) => {
           const total = items.reduce((sum, item) => sum + item.minutes, 0);
+          const target = reverseTargetByDate.get(date);
           return (
             <div key={date}>
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                   {formatDateJa(date)}
+                  {reverse?.reviewDate === date ? (
+                    <span className="ml-1 text-[9px] font-normal text-indigo-500">
+                      復習日
+                    </span>
+                  ) : null}
                 </p>
                 <span className="text-[9px] tabular-nums text-slate-400">
+                  {target
+                    ? `目安 ${formatMinutes(target.minutes)}${target.pages ? `・${target.pages}ページ` : ""}${target.questions ? `・${target.questions}問` : ""} / `
+                    : ""}
                   合計 {formatMinutes(total)}
                 </span>
               </div>

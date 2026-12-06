@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PRIORITIES, SUBJECTS } from "@/lib/types";
+import type { ReversePlan } from "./reverse-planner";
 
 /**
  * Client-safe AI types and schemas.
@@ -226,6 +227,8 @@ export type TestPlanItem = {
 export type TestPlanContent = {
   summary: string;
   items: TestPlanItem[];
+  /** 決定的な逆算計算の結果。旧プラン（jsonbに無い）では undefined */
+  reverse?: ReversePlan;
 };
 
 export type TestPlan = {
