@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { StudyContext } from "./context";
+import type { ReversePlan } from "./reverse-planner";
 import type { DailyReportStats } from "./shared";
 
 const SAFETY_RULES = `安全ルール:
@@ -105,9 +106,16 @@ export function buildPlannerPrompt(
     targetScore: number | null;
     dailyMinutes: number;
     daysRemaining: number;
+    reverse: ReversePlan | null;
   },
   context: StudyContext,
 ): { system: string; user: string } {
+  const reverse = input.reverse;
+  const reverseRules = reverse
+    ? `
+- 逆算の目安（TypeScript側で計算済み）: 学習日${reverse.studyDays}日、必要合計${reverse.totalRequiredMinutes}分、1日あたり約${reverse.requiredMinutesPerDay}分。各日の合計minutesは、下の「逆算プラン」の日ごとの目安±20%に収める。
+- 日ごとのページ数・問題数の目安も「逆算プラン」のとおりに配分し、合計が目標量に届くようにする。${reverse.reviewDate ? `\n- ${reverse.reviewDate} は復習専用日。isReview=true の項目だけを置き、新しい範囲は進めない。` : ""}${reverse.status === "overloaded" ? `\n- 逆算の状態は「時間不足」（1日あたり約${reverse.deficitMinutesPerDay}分不足）。summaryに不足と、範囲を絞る提案を明記し、苦手単元を優先して配置する。` : ""}`
+    : "";
   return {
     system: `あなたはテスト対策の学習計画を作成する専門家です。テスト日から逆算し、実行可能な計画を作ってください。
 
@@ -123,9 +131,10 @@ ${SAFETY_RULES}
 - 苦手単元を早めに配置し、テスト2〜3日前に総復習の日を設ける。
 - 同じ単元を繰り返す場合は間隔を空ける。
 - 全日程で最低1回は復習（isReview=true）を入れる。
-- 実現不可能な詰め込みはしない。`,
+- 実現不可能な詰め込みはしない。${reverseRules}`,
     user: `テスト情報（JSON）:
 ${JSON.stringify(input)}
+${reverse ? `\n逆算プラン（JSON）:\n${JSON.stringify(reverse)}\n` : ""}
 
 既存の予定（JSON）:
 ${JSON.stringify({
