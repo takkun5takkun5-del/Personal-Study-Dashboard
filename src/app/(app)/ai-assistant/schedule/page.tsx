@@ -24,7 +24,7 @@ export default async function SchedulePage() {
       <PageHeader
         eyebrow="Schedule"
         title="AIスケジュール調整"
-        description="未完了タスク・テスト・提出期限・実績時間をもとに、無理のない再調整案を作ります。承認するまで予定は変更されません。"
+        description="AIエージェントがカレンダーとタスク一覧を読んで、追加・移動・削除・完了の変更案を作ります。「エージェントに指示」から自由文で頼むこともできます。承認するまで予定は変更されません。"
         actions={
           <div className="flex flex-wrap gap-2">
             <Link
@@ -50,7 +50,7 @@ export default async function SchedulePage() {
         <EmptyState
           icon={<CalendarClock className="size-5" />}
           title="調整案はまだありません"
-          description="「調整案を作成」を押すと、AIが今後の予定と未完了タスクを確認して提案を作ります。"
+          description="「調整案を作成」を押すと、AIが今後の予定と未完了タスクを確認して提案を作ります。「エージェントに指示」では、移したいタスクや追加したい学習を自由文で頼めます。"
           action={<GenerateScheduleButton />}
         />
       ) : (
