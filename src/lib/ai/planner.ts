@@ -300,31 +300,47 @@ export async function generateTestPlanFor(options: {
     inputBudgetForProvider(provider.id, 4000),
   );
 
-  const { data: parsed, result } = await generateJsonWithRetry(
-    provider,
-    {
-      system: prompt.system,
-      messages: [{ role: "user", content: prompt.user }],
-      json: true,
-      temperature: 0.3,
-      maxTokens: 4000,
-      model: modelOverrideFor(
-        provider.id,
-        options.preferredProvider,
-        options.model,
-      ),
-    },
-    aiTestPlanResponseSchema,
-  );
-  const validated = validateItems(
-    parsed,
-    options.input,
-    context,
-    options.input.testDate,
-    reverse,
-  );
+  // エージェントとしての品質担保: 学習日のカバーが不足する出力は「助言だけ」の応答とみなして1回だけ再生成する
+  let validated: TestPlanContent | null = null;
+  let planResult: { provider: string; model: string } | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const correction =
+      attempt === 0
+        ? ""
+        : "\n\n【再生成の指示】前回の出力は学習日を十分にカバーしていませんでした。今回は逆算プランの全学習日に最低1件のitemsを必ず配置し、日ごとの目安に沿ってください。一般的なアドバイスではなく、具体的な予定だけを返してください。";
+    const { data: parsed, result } = await generateJsonWithRetry(
+      provider,
+      {
+        system: prompt.system,
+        messages: [{ role: "user", content: prompt.user + correction }],
+        json: true,
+        temperature: 0.3,
+        maxTokens: 4000,
+        model: modelOverrideFor(
+          provider.id,
+          options.preferredProvider,
+          options.model,
+        ),
+      },
+      aiTestPlanResponseSchema,
+    );
+    planResult = { provider: result.provider, model: result.model };
+    validated = validateItems(
+      parsed,
+      options.input,
+      context,
+      options.input.testDate,
+      reverse,
+    );
+    const applicableItems = validated.items.filter((item) => !item.warning);
+    const coveredDays = new Set(applicableItems.map((item) => item.date));
+    const requiredDays = reverse
+      ? Math.max(1, Math.ceil(reverse.studyDays * 0.6))
+      : Math.min(3, daysRemaining);
+    if (coveredDays.size >= requiredDays) break;
+  }
   const plan: TestPlanContent = {
-    ...validated,
+    ...(validated as TestPlanContent),
     reverse: reverse ?? undefined,
   };
   const applicable = plan.items.filter((item) => !item.warning);
@@ -347,8 +363,8 @@ export async function generateTestPlanFor(options: {
       daily_minutes: options.input.dailyMinutes,
       status: "pending",
       plan,
-      provider: result.provider,
-      model: result.model,
+      provider: planResult?.provider ?? provider.id,
+      model: planResult?.model ?? "",
     })
     .select("id")
     .single();

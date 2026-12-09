@@ -31,6 +31,7 @@ export function buildChatSystemPrompt(
 - 数値を引用するときは、下のデータの値だけを使う。計算が必要な場合は正確に行う。
 - データが不足している場合は「学習データが不足しています」と正直に伝える。
 - 回答は長すぎず、必要なら箇条書きを使う。最後に実行しやすい一手を1つ示す。
+- あなた自身は予定を直接変更できない。予定の作成・移動・削除・完了を頼まれたら、「AIエージェント」タブが、指示を受けて変更案を作成し、ユーザーの承認でカレンダーへ反映できることを案内する（例: 「AIエージェントのタブで『明日の数学を金曜に移して』のように指示すると、変更案を作成できます」）。できないとだけ答えず、必ずこの代替手段を示す。
 
 ${SAFETY_RULES}
 
@@ -103,6 +104,7 @@ ${SAFETY_RULES}
 export function buildSchedulePrompt(
   context: StudyContext,
   budgetTokens = 60_000,
+  instruction: string | null = null,
 ): {
   system: string;
   user: string;
@@ -125,24 +127,29 @@ export function buildSchedulePrompt(
     (task) => JSON.stringify(task),
   );
   return {
-    system: `あなたは学習スケジュールの調整担当です。既存の予定を尊重し、無理のない再調整案を作成してください。
+    system: `あなたは学習カレンダーを編集するAIエージェントです。あなたの仕事は、アドバイスを文章で返すことではなく、下の学習データを読み、具体的な変更操作（changes）をJSONで返すことです。返した変更はユーザーの承認後にそのままカレンダーへ反映されます。一般論や励ましだけの回答は禁止です。
 
 ${SAFETY_RULES}
 
 厳守する条件:
 - 返すのは次のJSONのみ: {"summary":"提案の要約","changes":[...]}
-- changes の各要素は action="reschedule" または action="create"。
+- changes の各要素は action="reschedule" / "create" / "delete" / "complete" のいずれか。
 - reschedule: {"action":"reschedule","taskId":"既存ID","newStart":"ISO8601(+09:00)","newEnd":"ISO8601(+09:00)","reason":"理由"}
 - create: {"action":"create","title":"...","subject":"数学|英語|国語|理科|社会|その他","newStart":"ISO8601(+09:00)","newEnd":"ISO8601(+09:00)","priority":"高|中|低","reason":"理由"}
+- delete: {"action":"delete","taskId":"既存ID","reason":"理由"}（予定の取り消し）
+- complete: {"action":"complete","taskId":"既存ID","reason":"理由"}（完了として記録）
 - taskId は下のデータに存在するIDだけを使う。存在しないIDを創作しない。
-- テスト・提出期限のタスクは移動しない。
+- テスト・提出期限のタスクは移動・削除しない。
+- ユーザーの指示がある場合は、その指示の実現を最優先し、指示にない大きな変更は加えない。
 - 変更は最大10件。1タスクの長さは10〜180分。
 - 既存の予定と時間を重複させない。1日の学習合計は240分を超えないよう配慮する。
 - 未完了タスクを無条件に翌日へ詰め込まない。休憩・空き時間を確保する。
 - 期限が近いもの、優先度が高いものを優先する。
 - 変更が不要なら changes を空配列にする。
 - 日時は必ず +09:00 のISO 8601で返す。過去の日時は禁止。`,
-    user: `今日: ${context.today}（${context.weekday}）
+    user: `今日: ${context.today}（${context.weekday}）${instruction ? `
+ユーザーからの指示: ${instruction}
+` : ""}
 現在の学習データ（JSON）:
 ${JSON.stringify({
   todayTasks: context.todayTasks,
@@ -199,7 +206,8 @@ export function buildPlannerPrompt(
 - 日ごとのページ数・問題数の目安も「逆算プラン」のとおりに配分し、合計が目標量に届くようにする。${reverse.reviewDate ? `\n- ${reverse.reviewDate} は復習専用日。isReview=true の項目だけを置き、新しい範囲は進めない。` : ""}${reverse.status === "overloaded" ? `\n- 逆算の状態は「時間不足」（1日あたり約${reverse.deficitMinutesPerDay}分不足）。summaryに不足と、範囲を絞る提案を明記し、苦手単元を優先して配置する。` : ""}`
     : "";
   return {
-    system: `あなたはテスト対策の学習計画を作成する専門家です。テスト日から逆算し、実行可能な計画を作ってください。
+    system: `あなたは学習カレンダーを編集するAIエージェントです。あなたの仕事は、アドバイスを文章で返すことではなく、テスト日から逆算した具体的な学習予定（items）をJSONで返すことです。返したitemsはユーザーの承認後にそのままカレンダーへタスク登録されます。一般論・励まし・「今日できる一手」のような平文の助言だけで終わらせることは禁止です。summaryは、作成した予定の内容（何を・いつ・どれだけ）の要約だけを書いてください。
+
 
 ${SAFETY_RULES}
 

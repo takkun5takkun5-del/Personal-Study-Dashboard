@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  CheckCircle2,
+  Trash2,
   ArrowRight,
   CalendarClock,
   Check,
@@ -144,11 +146,19 @@ export function ScheduleProposalCard({
                         "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded",
                         change.action === "create"
                           ? "bg-violet-500/10 text-violet-500"
-                          : "bg-indigo-500/10 text-indigo-500",
+                          : change.action === "delete"
+                            ? "bg-rose-500/10 text-rose-500"
+                            : change.action === "complete"
+                              ? "bg-emerald-500/10 text-emerald-500"
+                              : "bg-indigo-500/10 text-indigo-500",
                       )}
                     >
                       {change.action === "create" ? (
                         <Plus className="size-3" />
+                      ) : change.action === "delete" ? (
+                        <Trash2 className="size-3" />
+                      ) : change.action === "complete" ? (
+                        <CheckCircle2 className="size-3" />
                       ) : (
                         <ArrowRight className="size-3" />
                       )}
@@ -164,7 +174,13 @@ export function ScheduleProposalCard({
                         {change.subject}
                       </Badge>
                       <Badge variant="outline" className="text-[9px]">
-                        {change.action === "create" ? "追加" : "移動"}
+                        {change.action === "create"
+                          ? "追加"
+                          : change.action === "delete"
+                            ? "削除"
+                            : change.action === "complete"
+                              ? "完了"
+                              : "移動"}
                       </Badge>
                       <span className="text-[10px] tabular-nums text-slate-400">
                         {formatMinutes(duration)}
@@ -180,10 +196,17 @@ export function ScheduleProposalCard({
                           <ArrowRight className="size-3 text-slate-400" />
                         </>
                       ) : null}
-                      <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 font-medium text-indigo-700 dark:text-indigo-300">
-                        {formatJst(change.newStart, "M/d（E） HH:mm")} –{" "}
-                        {formatJst(change.newEnd, "HH:mm")}
-                      </span>
+                      {change.action === "delete" || change.action === "complete" ? (
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          対象: {formatJst(change.newStart, "M/d（E） HH:mm")} –{" "}
+                          {formatJst(change.newEnd, "HH:mm")}
+                        </span>
+                      ) : (
+                        <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 font-medium text-indigo-700 dark:text-indigo-300">
+                          {formatJst(change.newStart, "M/d（E） HH:mm")} –{" "}
+                          {formatJst(change.newEnd, "HH:mm")}
+                        </span>
+                      )}
                     </div>
 
                     {change.reason ? (

@@ -159,6 +159,16 @@ const aiScheduleChangeSchema = z.discriminatedUnion("action", [
     priority: z.enum(PRIORITIES).default("中"),
     reason: z.string().trim().max(300).default(""),
   }),
+  z.object({
+    action: z.literal("delete"),
+    taskId: z.string().min(1).max(64),
+    reason: z.string().trim().max(300).default(""),
+  }),
+  z.object({
+    action: z.literal("complete"),
+    taskId: z.string().min(1).max(64),
+    reason: z.string().trim().max(300).default(""),
+  }),
 ]);
 
 export const aiScheduleResponseSchema = z.object({
@@ -170,7 +180,7 @@ export type AiScheduleResponse = z.infer<typeof aiScheduleResponseSchema>;
 
 export type ScheduleChange = {
   index: number;
-  action: "reschedule" | "create";
+  action: "reschedule" | "create" | "delete" | "complete";
   taskId: string | null;
   title: string;
   subject: (typeof SUBJECTS)[number];

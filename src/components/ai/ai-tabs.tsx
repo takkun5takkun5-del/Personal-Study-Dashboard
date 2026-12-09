@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 const TABS: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/ai-assistant", label: "チャット", icon: MessageSquare },
   { href: "/ai-assistant/reports", label: "日次レポート", icon: FileText },
-  { href: "/ai-assistant/schedule", label: "調整案", icon: CalendarClock },
+  { href: "/ai-assistant/schedule", label: "AIエージェント", icon: CalendarClock },
   { href: "/ai-assistant/planner", label: "テスト逆算", icon: Target },
 ];
 
