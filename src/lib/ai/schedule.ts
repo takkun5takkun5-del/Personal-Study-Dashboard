@@ -54,6 +54,42 @@ function validateOne(
   intervals: Interval[],
   movedIds: Set<string>,
 ): ScheduleChange {
+  if (raw.action === "delete" || raw.action === "complete") {
+    const task = taskMap.get(raw.taskId);
+    const base: ScheduleChange = {
+      index,
+      action: raw.action,
+      taskId: raw.taskId,
+      title: task?.title ?? "",
+      subject: (task?.subject as ScheduleChange["subject"]) ?? "その他",
+      priority: (task?.priority as ScheduleChange["priority"]) ?? "中",
+      beforeStart: task?.start ?? null,
+      beforeEnd: task?.end ?? null,
+      newStart: task?.start ?? "",
+      newEnd: task?.end ?? "",
+      reason: raw.reason,
+      warning: null,
+    };
+    if (!task) {
+      return { ...base, warning: "対象のタスクが見つかりません。" };
+    }
+    if (movedIds.has(task.id)) {
+      return { ...base, warning: "同じタスクが複数回変更されています。" };
+    }
+    if (raw.action === "complete" && task.completed) {
+      return { ...base, warning: "すでに完了済みのタスクです。" };
+    }
+    if (raw.action === "delete" && task.taskType !== "通常課題") {
+      return { ...base, warning: "テスト・提出期限は削除できません。" };
+    }
+    movedIds.add(task.id);
+    if (raw.action === "delete") {
+      const idx = intervals.findIndex((item) => item.id === task.id);
+      if (idx >= 0) intervals.splice(idx, 1);
+    }
+    return base;
+  }
+
   const base: ScheduleChange = {
     index,
     action: raw.action,
@@ -207,6 +243,7 @@ export function validateScheduleChanges(
   }
   for (const change of changes) {
     if (change.warning) continue;
+    if (change.action === "delete" || change.action === "complete") continue;
     const date = jstDateOf(change.newStart);
     const minutes = Math.round(
       (new Date(change.newEnd).getTime() - new Date(change.newStart).getTime()) /
@@ -217,6 +254,7 @@ export function validateScheduleChanges(
 
   return changes.map((change) => {
     if (change.warning) return change;
+    if (change.action === "delete" || change.action === "complete") return change;
     const date = jstDateOf(change.newStart);
     const total = minutesByDate.get(date) ?? 0;
     if (total > MAX_DAILY_MINUTES) {
@@ -234,6 +272,7 @@ export async function generateScheduleProposalFor(options: {
   userId: string;
   preferredProvider?: string | null;
   model?: string | null;
+  instruction?: string | null;
 }): Promise<{ ok: boolean; proposalId?: string; error?: string }> {
   const provider = resolveProviderForFeature(
     "schedule",
@@ -250,6 +289,7 @@ export async function generateScheduleProposalFor(options: {
   const prompt = buildSchedulePrompt(
     context,
     inputBudgetForProvider(provider.id, 2400),
+    options.instruction?.trim() ? options.instruction.trim().slice(0, 500) : null,
   );
   const { data: parsed, result } = await generateJsonWithRetry(
     provider,
@@ -275,7 +315,9 @@ export async function generateScheduleProposalFor(options: {
       ok: false,
       error:
         changes.length === 0
-          ? "AIは変更が必要ないと判断しました。現在の予定は問題ありません。"
+          ? options.instruction
+            ? "指示に沿った変更を作成できませんでした。対象のタスク名や日付を具体的に書いてみてください。"
+            : "AIは変更が必要ないと判断しました。現在の予定は問題ありません。"
           : "適用できる変更がありませんでした。予定の重複や日付を確認してください。",
     };
   }
@@ -372,6 +414,59 @@ export async function applyScheduleProposalFor(options: {
 
   for (const change of changes) {
     if (!approvedSet.has(change.index) || change.warning) continue;
+
+    if (change.action === "delete" || change.action === "complete") {
+      const task = change.taskId ? taskMap.get(change.taskId) : undefined;
+      if (!task || (change.action === "delete" && task.task_type !== "通常課題")) {
+        failed += 1;
+        continue;
+      }
+      if (change.action === "delete") {
+        const { error: deleteError } = await supabase
+          .from("study_tasks")
+          .delete()
+          .eq("id", task.id)
+          .eq("user_id", userId);
+        if (deleteError) {
+          failed += 1;
+          continue;
+        }
+        const idx = intervals.findIndex((item) => item.id === task.id);
+        if (idx >= 0) intervals.splice(idx, 1);
+        applied += 1;
+        continue;
+      }
+      // complete: 計測中なら経過分を実績へ加算してから完了にする
+      const inProgressSince = task.in_progress_since as string | null;
+      let addedMinutes = 0;
+      if (inProgressSince) {
+        const elapsedSeconds = Math.max(
+          0,
+          Math.floor((Date.now() - new Date(inProgressSince).getTime()) / 1000),
+        );
+        addedMinutes = elapsedSeconds >= 10 ? Math.round(elapsedSeconds / 60) : 0;
+      }
+      const { error: completeError } = await supabase
+        .from("study_tasks")
+        .update({
+          is_completed: true,
+          ...(inProgressSince
+            ? {
+                actual_minutes: Number(task.actual_minutes ?? 0) + addedMinutes,
+                in_progress_since: null,
+              }
+            : {}),
+        })
+        .eq("id", task.id)
+        .eq("user_id", userId);
+      if (completeError) {
+        failed += 1;
+        continue;
+      }
+      applied += 1;
+      continue;
+    }
+
     const startMs = new Date(change.newStart).getTime();
     const endMs = new Date(change.newEnd).getTime();
     const duration = Math.round((endMs - startMs) / 60_000);

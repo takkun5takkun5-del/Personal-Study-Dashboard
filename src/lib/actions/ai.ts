@@ -335,10 +335,16 @@ export async function generateReportAction(
   }
 }
 
-export async function generateScheduleProposalAction(): Promise<AiActionResult> {
+export async function generateScheduleProposalAction(
+  instruction?: string,
+): Promise<AiActionResult> {
   const user = await requireUser();
   const supabase = await createServerSupabaseClient();
   const settings = await getAiSettings(user.id);
+  const trimmedInstruction =
+    typeof instruction === "string" && instruction.trim()
+      ? instruction.trim().slice(0, 500)
+      : null;
 
   try {
     await enforceAiRateLimit(supabase, user.id, "schedule");
@@ -347,13 +353,14 @@ export async function generateScheduleProposalAction(): Promise<AiActionResult> 
       userId: user.id,
       preferredProvider: settings.provider,
       model: settings.model,
+      instruction: trimmedInstruction,
     });
     if (!result.ok) {
       return { ok: false, error: result.error ?? "調整案の作成に失敗しました。" };
     }
     await recordAiRequest(supabase, user.id, "schedule");
     revalidateAiPaths();
-    return { ok: true, message: "スケジュール調整案を作成しました" };
+    return { ok: true, message: trimmedInstruction ? "指示に沿った変更案を作成しました" : "スケジュール調整案を作成しました" };
   } catch (error) {
     logAiError("generateScheduleProposal", error);
     return { ok: false, error: friendlyAiError(error) };
