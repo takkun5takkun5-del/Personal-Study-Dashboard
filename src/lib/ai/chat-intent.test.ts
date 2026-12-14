@@ -24,3 +24,10 @@ test("相談はチャットのままにする", () => {
   assert.equal(isScheduleEditRequest("テストまでに間に合いそう？"), false);
   assert.equal(isScheduleEditRequest(""), false);
 });
+
+test("言い回しの幅を検出する", () => {
+  assert.equal(isScheduleEditRequest("明日の予定、前倒しお願い"), true);
+  assert.equal(isScheduleEditRequest("金曜に数学を入れたい"), true);
+  assert.equal(isScheduleEditRequest("来週のテスト勉強の予定を作ってください"), true);
+  assert.equal(isScheduleEditRequest("今日の勉強はどう進めればいい？"), false);
+});

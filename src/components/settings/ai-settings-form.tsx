@@ -145,8 +145,10 @@ export function AiSettingsForm({
     }
   }
 
-  return (
-    <div className="space-y-5">
+  const anyKeyConfigured = AI_PROVIDER_IDS.some((id) => status[id]);
+
+  const providerSection = (
+    <>
       <div>
         <Label>AIプロバイダー</Label>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -223,6 +225,25 @@ export function AiSettingsForm({
           接続テスト
         </Button>
       </div>
+
+    </>
+  );
+
+  return (
+    <div className="space-y-5">
+      {anyKeyConfigured ? (
+        <details className="rounded-xl border border-slate-200/80 p-3 dark:border-slate-800">
+          <summary className="cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-200">
+            詳細設定（APIキー・プロバイダー・モデル）
+          </summary>
+          <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
+            APIキーは環境変数で設定済みです。通常は開く必要はありません。
+          </p>
+          <div className="mt-4 space-y-5">{providerSection}</div>
+        </details>
+      ) : (
+        providerSection
+      )}
 
       <div className="space-y-2">
         <Label className="flex items-center gap-1.5">
