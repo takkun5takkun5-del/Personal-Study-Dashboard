@@ -31,3 +31,19 @@ test("言い回しの幅を検出する", () => {
   assert.equal(isScheduleEditRequest("来週のテスト勉強の予定を作ってください"), true);
   assert.equal(isScheduleEditRequest("今日の勉強はどう進めればいい？"), false);
 });
+
+test("一括追加・複数日への追加を検出する", () => {
+  assert.equal(
+    isScheduleEditRequest("平日に数学ワーク課題を一括で追加して"),
+    true,
+  );
+  assert.equal(
+    isScheduleEditRequest("12月25日まで毎日、英語の単語を登録してもらえる？"),
+    true,
+  );
+  assert.equal(
+    isScheduleEditRequest("来週の平日にワーク課題をまとめて入れてほしい"),
+    true,
+  );
+  assert.equal(isScheduleEditRequest("毎日勉強するコツを教えて"), false);
+});
