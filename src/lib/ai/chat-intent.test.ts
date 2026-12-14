@@ -47,3 +47,20 @@ test("一括追加・複数日への追加を検出する", () => {
   );
   assert.equal(isScheduleEditRequest("毎日勉強するコツを教えて"), false);
 });
+
+test("日付範囲＋平日の複製・追加を検出する", () => {
+  assert.equal(
+    isScheduleEditRequest(
+      "12/1にある数学ワークの課題を、それ以降の平日に12/25まで複製して",
+    ),
+    true,
+  );
+  assert.equal(
+    isScheduleEditRequest("12/1から平日に12/25まで数学ワークを追加して"),
+    true,
+  );
+  assert.equal(
+    isScheduleEditRequest("12月1日から12月25日まで平日に英語をコピーして"),
+    true,
+  );
+});
