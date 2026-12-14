@@ -4,6 +4,7 @@ import {
   getAiSettings,
   listConversations,
   listMessages,
+  listScheduleProposals,
 } from "@/lib/data/ai";
 import { resolveProvider } from "@/lib/ai/provider";
 import { ChatWorkspace } from "@/components/ai/chat-workspace";
@@ -37,6 +38,8 @@ export default async function AiAssistantPage({
     ? await listMessages(user.id, selectedId, 60)
     : [];
   const provider = resolveProvider(settings.provider);
+  const proposals = await listScheduleProposals(user.id, 5);
+  const pendingProposals = proposals.filter((p) => p.status === "pending");
 
   return (
     <div className="space-y-4">
@@ -51,6 +54,7 @@ export default async function AiAssistantPage({
         selectedId={selectedId}
         initialMessages={messages}
         providerLabel={provider?.label ?? "AI未設定"}
+        pendingProposal={pendingProposals[0] ?? null}
       />
     </div>
   );

@@ -26,6 +26,7 @@ import type {
   ScheduleProposal,
 } from "@/lib/ai/shared";
 import { ScheduleProposalCard } from "@/components/ai/schedule-proposal-card";
+import { MarkdownText } from "@/components/ui/markdown-text";
 import { formatJst } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
@@ -41,11 +42,13 @@ export function ChatWorkspace({
   selectedId,
   initialMessages,
   providerLabel,
+  pendingProposal = null,
 }: {
   conversations: ChatConversation[];
   selectedId: string | null;
   initialMessages: ChatMessage[];
   providerLabel: string;
+  pendingProposal?: ScheduleProposal | null;
 }) {
   const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
@@ -335,9 +338,16 @@ export function ChatWorkspace({
                         : "rounded-tl-sm border border-slate-200/80 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200",
                     )}
                   >
-                    <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
-                      {message.content}
-                    </p>
+                    {isUser ? (
+                      <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
+                        {message.content}
+                      </p>
+                    ) : (
+                      <MarkdownText
+                        text={message.content}
+                        className="break-words text-[13px] leading-relaxed"
+                      />
+                    )}
                     <p
                       className={cn(
                         "mt-1 text-right text-[9px]",
@@ -355,6 +365,13 @@ export function ChatWorkspace({
               );
             })
           )}
+
+          {pendingProposal &&
+          !Object.values(proposals).some(
+            (proposal) => proposal.id === pendingProposal.id,
+          ) ? (
+            <ScheduleProposalCard proposal={pendingProposal} />
+          ) : null}
 
           {sending ? (
             <div className="flex items-start gap-2.5">
@@ -413,7 +430,14 @@ export function ChatWorkspace({
               disabled={!selectedId || !input.trim() || sending}
               aria-label="送信"
             >
-              {sending ? (
+              {pendingProposal &&
+          !Object.values(proposals).some(
+            (proposal) => proposal.id === pendingProposal.id,
+          ) ? (
+            <ScheduleProposalCard proposal={pendingProposal} />
+          ) : null}
+
+          {sending ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
                 <Send className="size-4" />
