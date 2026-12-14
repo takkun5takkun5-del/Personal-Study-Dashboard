@@ -8,6 +8,7 @@ import {
   deleteConversation,
   getConversation,
   getAiSettings,
+  getScheduleProposal,
   listMessages,
   saveAiSettings,
 } from "@/lib/data/ai";
@@ -21,10 +22,18 @@ import { modelOverrideFor, resolveProvider } from "@/lib/ai/provider";
 import { enforceAiRateLimit, recordAiRequest } from "@/lib/ai/rate-limit";
 import {
   AiError,
+  calendarImageItemSchema,
   friendlyAiError,
+  type CalendarImageItem,
   type ChatMessage,
   type DurationPrediction,
+  type ScheduleProposal,
 } from "@/lib/ai/shared";
+import { isScheduleEditRequest } from "@/lib/ai/chat-intent";
+import {
+  extractCalendarImageFor,
+  importCalendarItemsFor,
+} from "@/lib/ai/calendar-image";
 import { generateDailyReportFor } from "@/lib/ai/reports";
 import {
   applyScheduleProposalFor,
@@ -57,7 +66,7 @@ export type AiActionResult =
   | { ok: false; error: string };
 
 export type ChatActionResult =
-  | { ok: true; message: ChatMessage }
+  | { ok: true; message: ChatMessage; proposal?: ScheduleProposal }
   | { ok: false; error: string };
 
 function revalidateAiPaths() {
@@ -123,8 +132,9 @@ export async function sendChatMessageAction(input: {
     return { ok: false, error: "会話が見つかりません。" };
   }
 
+  const editRequest = isScheduleEditRequest(parsedContent.data);
   try {
-    await enforceAiRateLimit(supabase, user.id, "chat");
+    await enforceAiRateLimit(supabase, user.id, editRequest ? "schedule" : "chat");
   } catch (error) {
     return { ok: false, error: friendlyAiError(error) };
   }
@@ -155,6 +165,58 @@ export async function sendChatMessageAction(input: {
 
   if (userMessageError || !savedUserMessage) {
     return { ok: false, error: "メッセージの保存に失敗しました。" };
+  }
+
+  // 予定変更の依頼は、エージェントタブへ案内せずこの場で変更案を作る。
+  // 反映は既存どおり提案→サーバー再検証→承認→適用の安全モデル。
+  if (editRequest) {
+    try {
+      const result = await generateScheduleProposalFor({
+        supabase,
+        userId: user.id,
+        preferredProvider: settings.provider,
+        model: settings.model,
+        instruction: parsedContent.data.slice(0, 500),
+      });
+      if (!result.ok || !result.proposalId) {
+        return {
+          ok: false,
+          error: result.error ?? "変更案の作成に失敗しました。",
+        };
+      }
+      await recordAiRequest(supabase, user.id, "schedule");
+      const proposal = await getScheduleProposal(user.id, result.proposalId);
+      const reply = proposal
+        ? `変更案を作成しました。\n${proposal.summary}\n内容を確認して、よければ下のカードで承認してください。承認するまで予定は変更されません。`
+        : "変更案を作成しました。AIエージェントタブで確認して承認してください。";
+      const { data: savedAssistant, error: assistantError } = await supabase
+        .from("ai_messages")
+        .insert({
+          user_id: user.id,
+          conversation_id: input.conversationId,
+          role: "assistant",
+          content: reply.slice(0, 8000),
+        })
+        .select("id, role, content, created_at")
+        .single();
+      if (assistantError || !savedAssistant) {
+        return { ok: false, error: "AIの回答を保存できませんでした。" };
+      }
+      await supabase
+        .from("ai_conversations")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", input.conversationId)
+        .eq("user_id", user.id);
+      revalidateAiPaths();
+      return {
+        ok: true,
+        message: savedAssistant as ChatMessage,
+        ...(proposal ? { proposal } : {}),
+      };
+    } catch (error) {
+      logAiError("sendChatMessage:edit", error);
+      return { ok: false, error: friendlyAiError(error) };
+    }
   }
 
   // Groq無料枠（TPM 8,000）でも収まるよう、システムと履歴を予算内に収める
@@ -460,6 +522,80 @@ export async function applyTestPlanAction(
   }
   revalidateAiPaths();
   return { ok: true, message: result.message };
+}
+
+export type CalendarImageActionResult =
+  | { ok: true; summary: string; items: CalendarImageItem[] }
+  | { ok: false; error: string };
+
+const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+/** 紙カレンダー画像を読み取る。登録はせず、確認用アイテムだけ返す。 */
+export async function extractCalendarImageAction(
+  formData: FormData,
+): Promise<CalendarImageActionResult> {
+  const file = formData.get("image");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, error: "画像が選択されていません。" };
+  }
+  if (!IMAGE_MIME_TYPES.includes(file.type)) {
+    return { ok: false, error: "JPEG・PNG・WebP形式の画像を選んでください。" };
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    return { ok: false, error: "画像は8MB以下にしてください。" };
+  }
+  const user = await requireUser();
+  const supabase = await createServerSupabaseClient();
+  const settings = await getAiSettings(user.id);
+  try {
+    await enforceAiRateLimit(supabase, user.id, "schedule");
+    const dataBase64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+    const result = await extractCalendarImageFor({
+      image: { mimeType: file.type, dataBase64 },
+      preferredProvider: settings.provider,
+      model: settings.model,
+    });
+    await recordAiRequest(supabase, user.id, "schedule");
+    if (result.items.length === 0) {
+      return {
+        ok: false,
+        error:
+          "画像から今後の予定を読み取れませんでした。日付が写るよう撮り直してみてください。",
+      };
+    }
+    return { ok: true, summary: result.summary, items: result.items };
+  } catch (error) {
+    logAiError("extractCalendarImage", error);
+    return { ok: false, error: friendlyAiError(error) };
+  }
+}
+
+/** 確認済みの読み取り結果を一括登録する。 */
+export async function importCalendarItemsAction(
+  items: unknown,
+): Promise<AiActionResult> {
+  const parsed = calendarImageItemSchema.array().max(60).safeParse(items);
+  if (!parsed.success || parsed.data.length === 0) {
+    return { ok: false, error: "登録する予定がありません。" };
+  }
+  const user = await requireUser();
+  const supabase = await createServerSupabaseClient();
+  try {
+    const { inserted } = await importCalendarItemsFor({
+      supabase,
+      userId: user.id,
+      items: parsed.data,
+    });
+    if (inserted === 0) {
+      return { ok: false, error: "登録できる予定がありませんでした。" };
+    }
+    revalidateAiPaths();
+    return { ok: true, message: `${inserted}件の予定を登録しました` };
+  } catch (error) {
+    logAiError("importCalendarItems", error);
+    return { ok: false, error: friendlyAiError(error) };
+  }
 }
 
 function percentile(sorted: number[], p: number): number {

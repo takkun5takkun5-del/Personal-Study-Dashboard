@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { listScheduleProposals } from "@/lib/data/ai";
 import { GenerateScheduleButton } from "@/components/ai/generate-schedule-button";
 import { ScheduleProposalCard } from "@/components/ai/schedule-proposal-card";
+import { CalendarImageImport } from "@/components/ai/calendar-image-import";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { buttonClasses } from "@/components/ui/button";
@@ -45,6 +46,8 @@ export default async function SchedulePage() {
           承認時にサーバー側で所有者・日時・重複・期限を再検証します。AIにデータベースの直接操作権限はありません。
         </span>
       </div>
+
+      <CalendarImageImport />
 
       {proposals.length === 0 ? (
         <EmptyState

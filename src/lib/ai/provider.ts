@@ -22,6 +22,8 @@ export type AiGenerateInput = {
   timeoutMs?: number;
   /** Per-request model override (from user settings). */
   model?: string;
+  /** 画像入力（現在はGeminiのみ対応）。base64はデータURL接頭辞なし。 */
+  image?: { mimeType: string; dataBase64: string };
 };
 
 export type AiResult = {
@@ -206,9 +208,22 @@ const geminiProvider: AiProvider = {
         },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: input.system }] },
-          contents: input.messages.map((message) => ({
+          contents: input.messages.map((message, index) => ({
             role: message.role === "assistant" ? "model" : "user",
-            parts: [{ text: message.content }],
+            parts: [
+              { text: message.content },
+              // 画像は最後のユーザーメッセージに添付する
+              ...(input.image && index === input.messages.length - 1
+                ? [
+                    {
+                      inlineData: {
+                        mimeType: input.image.mimeType,
+                        data: input.image.dataBase64,
+                      },
+                    },
+                  ]
+                : []),
+            ],
           })),
           generationConfig: {
             temperature: input.temperature ?? 0.4,
@@ -301,9 +316,13 @@ export function resolveProvider(preferred?: string | null): AiProvider | null {
  * チャットとレポートは設定で選んだプロバイダーを使う。
  */
 export function resolveProviderForFeature(
-  feature: "planner" | "schedule" | "other",
+  feature: "planner" | "schedule" | "image" | "other",
   preferred?: string | null,
 ): AiProvider | null {
+  if (feature === "image") {
+    // 画像入力はGeminiのみ対応
+    return PROVIDERS.gemini.isConfigured() ? PROVIDERS.gemini : null;
+  }
   if (
     (feature === "planner" || feature === "schedule") &&
     PROVIDERS.gemini.isConfigured()
