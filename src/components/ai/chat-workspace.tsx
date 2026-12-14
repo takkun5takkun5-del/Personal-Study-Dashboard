@@ -20,14 +20,19 @@ import {
   deleteConversationAction,
   sendChatMessageAction,
 } from "@/lib/actions/ai";
-import type { ChatConversation, ChatMessage } from "@/lib/ai/shared";
+import type {
+  ChatConversation,
+  ChatMessage,
+  ScheduleProposal,
+} from "@/lib/ai/shared";
+import { ScheduleProposalCard } from "@/components/ai/schedule-proposal-card";
 import { formatJst } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
 const SUGGESTIONS = [
   "今日は何を勉強すればいい？",
-  "最近、数学の勉強時間は足りている？",
-  "明日の予定を考えて",
+  "明日の数学を金曜の夜に移して",
+  "ワーク3周→間違えたところだけ3周で予定を作って",
   "テストまでに間に合いそう？",
 ];
 
@@ -49,6 +54,9 @@ export function ChatWorkspace({
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [proposals, setProposals] = useState<Record<string, ScheduleProposal>>(
+    {},
+  );
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -122,6 +130,12 @@ export function ChatWorkspace({
         return;
       }
       setMessages((previous) => [...previous, result.message]);
+      if (result.proposal) {
+        setProposals((previous) => ({
+          ...previous,
+          [result.message.id]: result.proposal as ScheduleProposal,
+        }));
+      }
       router.refresh();
     } catch {
       setError("送信に失敗しました。通信状況を確認してください。");
@@ -292,8 +306,8 @@ export function ChatWorkspace({
             messages.map((message) => {
               const isUser = message.role === "user";
               return (
+                <div key={message.id} className="space-y-2">
                 <div
-                  key={message.id}
                   className={cn(
                     "flex items-start gap-2.5",
                     isUser ? "flex-row-reverse" : "flex-row",
@@ -333,6 +347,10 @@ export function ChatWorkspace({
                       {formatJst(message.created_at, "HH:mm")}
                     </p>
                   </div>
+                </div>
+                {proposals[message.id] ? (
+                  <ScheduleProposalCard proposal={proposals[message.id]} />
+                ) : null}
                 </div>
               );
             })

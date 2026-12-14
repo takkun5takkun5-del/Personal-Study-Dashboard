@@ -284,6 +284,30 @@ export type DurationPrediction =
     };
 
 // ---------------------------------------------------------------------------
+// Calendar image import (紙カレンダー画像の取り込み)
+// ---------------------------------------------------------------------------
+export const calendarImageItemSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  title: z.string().trim().min(1).max(100),
+  subject: z.enum(SUBJECTS).default("その他"),
+  startTime: z
+    .string()
+    .regex(/^\d{1,2}:\d{2}$/)
+    .nullable()
+    .default(null),
+  minutes: z.coerce.number().int().min(10).max(240).default(45),
+  taskType: z.enum(["通常課題", "テスト", "提出期限"]).default("通常課題"),
+  priority: z.enum(PRIORITIES).default("中"),
+});
+
+export const calendarImageResponseSchema = z.object({
+  summary: z.string().trim().max(500).default(""),
+  items: z.array(calendarImageItemSchema).max(60).default([]),
+});
+
+export type CalendarImageItem = z.infer<typeof calendarImageItemSchema>;
+
+// ---------------------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------------------
 export type ChatMessage = {
