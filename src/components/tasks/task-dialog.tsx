@@ -7,6 +7,7 @@ import {
   CalendarClock,
   Check,
   Flag,
+  Copy,
   Repeat2,
   Target,
   Trash2,
@@ -32,6 +33,7 @@ import {
 import { createTask, deleteTask, updateTask } from "@/lib/actions/tasks";
 import { PRIORITY_META, SUBJECT_META, TASK_TYPE_META } from "@/lib/constants";
 import {
+  addDaysToDateString,
   formatDateWithYearJa,
   isValidDateString,
   jstDateOf,
@@ -145,6 +147,7 @@ function TaskDialogContent({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [isDuplicate, setIsDuplicate] = useState(false);
 
   const plannedMinutes = useMemo(
     () => Math.max(0, safeParseInt(form.targetMinutes) ?? 0),
@@ -163,7 +166,7 @@ function TaskDialogContent({
 
   const actualMinutes = safeParseInt(form.actualMinutes) ?? 0;
   const diffMinutes = actualMinutes - plannedMinutes;
-  const isEdit = Boolean(task);
+  const isEdit = Boolean(task) && !isDuplicate;
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -235,7 +238,7 @@ function TaskDialogContent({
 
     setSaving(true);
     try {
-      const result = task
+      const result = task && !isDuplicate
         ? await updateTask({
             ...parsed.data,
             id: task.id,
@@ -255,6 +258,18 @@ function TaskDialogContent({
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleDuplicate() {
+    if (!task) return;
+    setIsDuplicate(true);
+    setForm((previous) => ({
+      ...previous,
+      date: addDaysToDateString(previous.date, 1),
+      actualMinutes: "0",
+      isCompleted: false,
+    }));
+    toast.success("複製モードです。日付を変更して保存してください");
   }
 
   async function handleDelete() {
@@ -286,16 +301,28 @@ function TaskDialogContent({
     <Dialog
       open={open}
       onClose={onClose}
-      title={isEdit ? "予定の詳細・編集" : "学習予定を作成"}
+      title={isDuplicate ? "予定を複製" : isEdit ? "予定の詳細・編集" : "学習予定を作成"}
       description={
-        isEdit
-          ? "内容を編集し、実績時間や完了状態を記録できます。"
-          : "学習する内容を入力してください。開始時刻と目標時間は任意です。"
+        isDuplicate
+          ? "元の予定をコピーして新しい予定を作成します。日付を変更して保存してください。"
+          : isEdit
+            ? "内容を編集し、実績時間や完了状態を記録できます。"
+            : "学習する内容を入力してください。開始時刻と目標時間は任意です。"
       }
       size="lg"
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-          {task ? (
+          {task && !isDuplicate ? (
+            <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={handleDuplicate}
+              className="justify-start"
+            >
+              <Copy className="size-4" />
+              複製
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -306,6 +333,7 @@ function TaskDialogContent({
               <Trash2 className="size-4" />
               この予定を削除
             </Button>
+            </div>
           ) : (
             <span className="hidden sm:block" />
           )}
@@ -319,7 +347,7 @@ function TaskDialogContent({
               loading={saving}
               disabled={deleting}
             >
-              {isEdit ? "変更を保存" : "予定を作成"}
+              {isDuplicate ? "複製を作成" : isEdit ? "変更を保存" : "予定を作成"}
             </Button>
           </div>
         </div>
