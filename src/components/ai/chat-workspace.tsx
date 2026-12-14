@@ -409,6 +409,10 @@ export function ChatWorkspace({
               value={input}
               onChange={(event) => setInput(event.target.value.slice(0, 2000))}
               onKeyDown={(event) => {
+                // IME変換確定のEnterでは送信しない
+                if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                  return;
+                }
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
